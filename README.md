@@ -20,6 +20,8 @@
 
 同时支持 **leetcode.com**（英文站）和 **leetcode.cn**（中文站）。
 
+Python 会自动识别 LeetCode 函数参数中的 `List[int]`、`list[int]`、`Dict`、`Set`、`Tuple`、`Optional[TreeNode]` 等类型注解，也会从 `[]`、`{}`、集合字面量和 `deque()` 等常见赋值中推断类型。Java 支持数组、嵌套泛型以及 `var x = new Type()`。
+
 ### 安装方法
 
 **方法一：一键安装**
@@ -41,4 +43,4 @@
 
 ---
 
-<p align="center">v1.0.1 · MIT 协议 · <a href="https://github.com/Relilah-Wareen/LeetFill">GitHub</a></p>
+<p align="center">v1.0.5 · MIT 协议 · <a href="https://github.com/Relilah-Wareen/LeetFill">GitHub</a></p>

@@ -20,6 +20,8 @@ Tampermonkey userscript that adds **context-aware autocompletion** to LeetCode's
 
 Supports both **leetcode.com** and **leetcode.cn**.
 
+Python recognizes LeetCode parameter annotations such as `List[int]`, `list[int]`, `Dict`, `Set`, `Tuple`, and `Optional[TreeNode]`. It also infers common assignments including `[]`, `{}`, set literals, and `deque()`. Java supports arrays, nested generics, and `var x = new Type()`.
+
 ### Install
 
 **Method 1 — Click to install**
@@ -41,4 +43,4 @@ Open any LeetCode problem page, type `.` or `->` to see suggestions.
 
 ---
 
-<p align="center">v1.0.1 · MIT License · <a href="https://github.com/Relilah-Wareen/LeetFill">GitHub</a></p>
+<p align="center">v1.0.5 · MIT License · <a href="https://github.com/Relilah-Wareen/LeetFill">GitHub</a></p>

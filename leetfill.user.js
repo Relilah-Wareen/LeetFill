@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         LeetFill
 // @namespace    https://github.com/Relilah-Wareen/LeetFill
-// @version      1.0.2
+// @version      1.0.5
 // @description  Context-aware code completion for LeetCode's Monaco editor. Supports C++, Java, Python — container methods, algorithm snippets (for/while/dfs/bfs), variable type tracking, #include headers, and function signature hints.
 // @author       Relilah-Wareen
 // @license      MIT
@@ -537,6 +537,26 @@
                 'toString':    { params: [], ret: 'String' }
             }
         },
+        'Collection': {
+            methods: ['add', 'addAll', 'remove', 'removeAll', 'retainAll', 'contains',
+                      'containsAll', 'size', 'isEmpty', 'clear', 'iterator', 'toArray',
+                      'forEach', 'stream', 'parallelStream'],
+            signatures: {
+                'add':      { params: ['E element'], ret: 'boolean' },
+                'remove':   { params: ['Object o'], ret: 'boolean' },
+                'contains': { params: ['Object o'], ret: 'boolean' },
+                'size':     { params: [], ret: 'int' },
+                'isEmpty':  { params: [], ret: 'boolean' },
+                'clear':    { params: [], ret: 'void' }
+            }
+        },
+        'array': {
+            methods: ['length', 'clone'],
+            signatures: {
+                'clone': { params: [], ret: 'array' }
+            },
+            hidden: true
+        },
         'TreeNode': {
             methods: ['val', 'left', 'right'],
             signatures: {}
@@ -853,17 +873,173 @@
         if (!rawType) return '';
         let t = rawType.trim();
         // Remove leading qualifiers
-        t = t.replace(/^(const|static|unsigned|signed|volatile|final)\s+/, '');
+        t = t.replace(/^(?:(?:const|static|unsigned|signed|volatile|final)\s+)+/, '');
         // Remove pointers and references
         t = t.replace(/[&*]+/g, '').trim();
         // Remove trailing const qualifier
         t = t.replace(/\s+const$/, '').trim();
-        // Extract template base name: e.g. "vector<int>" -> "vector"
-        const m = /^([a-zA-Z_]\w*)\s*<.+>/.exec(t);
-        if (m) return m[1];
         // Remove array brackets: e.g. "int[]" -> "int"
         t = t.replace(/\[\s*\]/g, '');
-        return t;
+        // Extract template base name and remove namespace/package qualifiers.
+        const genericStart = t.indexOf('<');
+        if (genericStart !== -1) t = t.substring(0, genericStart).trim();
+        const qualifiedParts = t.split(/::|\./);
+        return qualifiedParts[qualifiedParts.length - 1].trim();
+    }
+
+    function splitTopLevel(text, delimiter) {
+        const parts = [];
+        let start = 0;
+        let angleDepth = 0;
+        let squareDepth = 0;
+        let roundDepth = 0;
+        let curlyDepth = 0;
+        let quote = '';
+        let escaped = false;
+
+        for (let i = 0; i < text.length; i++) {
+            const ch = text[i];
+            if (quote) {
+                if (escaped) {
+                    escaped = false;
+                } else if (ch === '\\') {
+                    escaped = true;
+                } else if (ch === quote) {
+                    quote = '';
+                }
+                continue;
+            }
+            if (ch === '"' || ch === "'") {
+                quote = ch;
+                continue;
+            }
+
+            if (ch === '<') angleDepth++;
+            else if (ch === '>' && angleDepth > 0) angleDepth--;
+            else if (ch === '[') squareDepth++;
+            else if (ch === ']' && squareDepth > 0) squareDepth--;
+            else if (ch === '(') roundDepth++;
+            else if (ch === ')' && roundDepth > 0) roundDepth--;
+            else if (ch === '{') curlyDepth++;
+            else if (ch === '}' && curlyDepth > 0) curlyDepth--;
+            else if (ch === delimiter && angleDepth === 0 && squareDepth === 0 &&
+                     roundDepth === 0 && curlyDepth === 0) {
+                parts.push(text.substring(start, i).trim());
+                start = i + 1;
+            }
+        }
+
+        parts.push(text.substring(start).trim());
+        return parts;
+    }
+
+    function findTopLevelChar(text, target) {
+        let angleDepth = 0;
+        let squareDepth = 0;
+        let roundDepth = 0;
+        let curlyDepth = 0;
+        let quote = '';
+        let escaped = false;
+
+        for (let i = 0; i < text.length; i++) {
+            const ch = text[i];
+            if (quote) {
+                if (escaped) {
+                    escaped = false;
+                } else if (ch === '\\') {
+                    escaped = true;
+                } else if (ch === quote) {
+                    quote = '';
+                }
+                continue;
+            }
+            if (ch === '"' || ch === "'") {
+                quote = ch;
+                continue;
+            }
+
+            if (ch === '<') angleDepth++;
+            else if (ch === '>' && angleDepth > 0) angleDepth--;
+            else if (ch === '[') squareDepth++;
+            else if (ch === ']' && squareDepth > 0) squareDepth--;
+            else if (ch === '(') roundDepth++;
+            else if (ch === ')' && roundDepth > 0) roundDepth--;
+            else if (ch === '{') curlyDepth++;
+            else if (ch === '}' && curlyDepth > 0) curlyDepth--;
+            else if (ch === target && angleDepth === 0 && squareDepth === 0 &&
+                     roundDepth === 0 && curlyDepth === 0) {
+                return i;
+            }
+        }
+
+        return -1;
+    }
+
+    function normalizeJavaType(rawType) {
+        if (!rawType) return '';
+        const compact = rawType.replace(/\s+/g, ' ').trim();
+        if (/\[[^\]]*\]|\.\.\./.test(compact)) return 'array';
+
+        const base = normalizeType(compact);
+        const aliases = {
+            'ArrayDeque': 'Deque',
+            'LinkedHashMap': 'Map',
+            'ConcurrentHashMap': 'Map',
+            'WeakHashMap': 'Map',
+            'LinkedHashSet': 'Set',
+            'CopyOnWriteArrayList': 'List',
+            'Vector': 'List',
+            'StringBuffer': 'StringBuilder'
+        };
+        return aliases[base] || base;
+    }
+
+    function normalizePythonType(rawType) {
+        if (!rawType) return '';
+        let t = rawType.trim()
+            .replace(/^['"]|['"]$/g, '')
+            .replace(/\btyping(?:_extensions)?\./g, '')
+            .replace(/\bcollections\.abc\./g, '')
+            .replace(/\bcollections\./g, '');
+
+        const unionParts = splitTopLevel(t, '|');
+        if (unionParts.length > 1) {
+            for (const part of unionParts) {
+                const normalized = normalizePythonType(part);
+                if (PYTHON_API[normalized]) return normalized;
+            }
+        }
+
+        const bracketStart = t.indexOf('[');
+        if (bracketStart !== -1 && t.endsWith(']')) {
+            const wrapper = t.substring(0, bracketStart).trim();
+            const inner = t.substring(bracketStart + 1, t.length - 1);
+            if (/^(Optional|Union|Annotated)$/.test(wrapper)) {
+                for (const part of splitTopLevel(inner, ',')) {
+                    const normalized = normalizePythonType(part);
+                    if (PYTHON_API[normalized]) return normalized;
+                }
+            }
+            t = wrapper;
+        }
+
+        const base = t.split('.').pop().trim();
+        const aliases = {
+            'List': 'list',
+            'MutableSequence': 'list',
+            'Dict': 'dict',
+            'Mapping': 'dict',
+            'MutableMapping': 'dict',
+            'DefaultDict': 'dict',
+            'OrderedDict': 'dict',
+            'Counter': 'dict',
+            'Set': 'set',
+            'MutableSet': 'set',
+            'Tuple': 'tuple',
+            'Deque': 'deque',
+            'Text': 'str'
+        };
+        return aliases[base] || base;
     }
 
     function debounce(fn, ms) {
@@ -881,6 +1057,42 @@
             startColumn: word.startColumn,
             endColumn: word.endColumn
         };
+    }
+
+    const EDITOR_SUGGEST_OPTIONS = {
+        suggestOnTriggerCharacters: true,
+        quickSuggestions: {
+            comments: 'off',
+            strings: 'off',
+            other: 'on'
+        },
+        wordBasedSuggestions: 'off',
+        suggest: {
+            showWords: false
+        }
+    };
+
+    const LANGUAGE_IDS = {
+        cpp: ['cpp', 'c++', 'cplusplus'],
+        java: ['java'],
+        python: ['python', 'python3']
+    };
+
+    const IDENTIFIER_TRIGGER_CHARACTERS =
+        'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_'.split('');
+
+    function configureEditorSuggestions(editor) {
+        editor.updateOptions(EDITOR_SUGGEST_OPTIONS);
+    }
+
+    function registerCompletionProvider(monaco, languageIds, provider) {
+        for (const languageId of languageIds) {
+            monaco.languages.registerCompletionItemProvider(languageId, provider);
+        }
+    }
+
+    function isModelLanguage(model, languageIds) {
+        return model && languageIds.includes(model.getLanguageId());
     }
 
     // ============================================================
@@ -947,34 +1159,46 @@
 
     function buildJavaVarTable(code, model, position) {
         const varTable = new Map();
-        // Pattern: Type<...> varName = ...; or Type varName;
-        const re = /([a-zA-Z_]\w*(?:\s*<[^>]*>)?(?:\s*\[\s*\])*)\s+([a-zA-Z_]\w*)\s*(?:=|;|,|\))/g;
+        // Covers fields, locals, method parameters and enhanced for-loop variables.
+        // The generic body is intentionally permissive so nested types such as
+        // Map<Integer, List<Integer>> are captured as one declaration type.
+        const re = /\b([a-zA-Z_$][\w$]*(?:\s*\.\s*[a-zA-Z_$][\w$]*)*(?:\s*<[^;=(){}]+>)?(?:\s*\[\s*\])*(?:\s*\.\.\.)?)\s+([a-zA-Z_$][\w$]*)\s*(?==|;|,|\)|:)/g;
 
         let m;
         while ((m = re.exec(code)) !== null) {
             const rawType = m[1].trim();
             const name = m[2];
-            if (KEYWORD_BLOCKLIST.has(name)) continue;
-            // Skip function definitions
-            const after = code.substring(m.index + m[0].length);
-            if (/^\s*\(/.test(after)) continue;
+            const normalizedType = normalizeJavaType(rawType);
+            const isPrimitive = /^(?:byte|short|int|long|float|double|boolean|char)$/.test(normalizedType);
+            const isLikelyType = normalizedType === 'array' || isPrimitive || /^[A-Z_$]/.test(normalizedType);
+            if (rawType === 'var' || !isLikelyType || KEYWORD_BLOCKLIST.has(name)) continue;
             varTable.set(name, {
                 type: rawType,
-                normalizedType: normalizeType(rawType)
+                normalizedType: normalizedType
             });
         }
 
-        // Parse enhanced for-loop variables: for (Type var : collection)
-        const forEachRe = /for\s*\(\s*([a-zA-Z_]\w*(?:\s*<[^>]*>)?)\s+([a-zA-Z_]\w*)\s*:/g;
-        while ((m = forEachRe.exec(code)) !== null) {
-            const rawType = m[1].trim();
-            const name = m[2];
-            if (!varTable.has(name)) {
-                varTable.set(name, {
-                    type: rawType,
-                    normalizedType: normalizeType(rawType)
-                });
-            }
+        // Java 10 local variable inference: var name = new ConcreteType(...).
+        const varRe = /\bvar\s+([a-zA-Z_$][\w$]*)\s*=\s*new\s+([a-zA-Z_$][\w$]*(?:\s*\.\s*[a-zA-Z_$][\w$]*)*(?:\s*<[^;(){}]*>)?(?:\s*\[[^\]]*\])*)/g;
+        while ((m = varRe.exec(code)) !== null) {
+            const name = m[1];
+            const rawType = m[2].trim();
+            varTable.set(name, {
+                type: rawType,
+                normalizedType: normalizeJavaType(rawType)
+            });
+        }
+
+        // Also infer constructor assignments when a declaration was not captured.
+        const constructorRe = /\b([a-zA-Z_$][\w$]*)\s*=\s*new\s+([a-zA-Z_$][\w$]*(?:\s*\.\s*[a-zA-Z_$][\w$]*)*(?:\s*<[^;(){}]*>)?(?:\s*\[[^\]]*\])*)/g;
+        while ((m = constructorRe.exec(code)) !== null) {
+            const variableName = m[1];
+            if (varTable.has(variableName)) continue;
+            const rawType = m[2].trim();
+            varTable.set(variableName, {
+                type: rawType,
+                normalizedType: normalizeJavaType(rawType)
+            });
         }
 
         return varTable;
@@ -982,45 +1206,121 @@
 
     function buildPythonVarTable(code, model, position) {
         const varTable = new Map();
-        // Type-hint declarations: var: Type = value
-        const hintRe = /([a-zA-Z_]\w*)\s*:\s*([a-zA-Z_]\w*(?:\[[^\]]*\])?)\s*(?:=)/g;
-        let m;
-        while ((m = hintRe.exec(code)) !== null) {
-            const name = m[1];
-            const rawType = m[2].trim();
-            if (KEYWORD_BLOCKLIST.has(name)) continue;
+
+        const addVariable = (name, rawType) => {
+            name = name.replace(/^\*+/, '').trim();
+            const normalizedType = normalizePythonType(rawType);
+            if (!name || KEYWORD_BLOCKLIST.has(name) || !normalizedType) return;
             varTable.set(name, {
                 type: rawType,
-                normalizedType: normalizeType(rawType)
+                normalizedType: normalizedType
             });
+        };
+
+        const inferPythonExpressionType = (expression) => {
+            const expr = expression.trim();
+            if (!expr) return '';
+            if (expr.startsWith('[')) return 'list';
+            if (expr.startsWith('{')) {
+                const close = expr.lastIndexOf('}');
+                const content = close > 0 ? expr.substring(1, close) : expr.substring(1);
+                if (!content.trim()) return 'dict';
+                return findTopLevelChar(content, ':') !== -1 ? 'dict' : 'set';
+            }
+            if (expr.startsWith('(')) {
+                const close = expr.lastIndexOf(')');
+                const content = close > 0 ? expr.substring(1, close) : expr.substring(1);
+                if (!content.trim() || findTopLevelChar(content, ',') !== -1) return 'tuple';
+            }
+            if (/^(?:[rubfRUBF]*)(?:'''|"""|'|")/.test(expr)) return 'str';
+
+            const constructor = /^(?:(?:collections|typing)\s*\.\s*)?([a-zA-Z_]\w*)\s*\(/.exec(expr);
+            if (constructor) {
+                const aliases = {
+                    'list': 'list',
+                    'dict': 'dict',
+                    'defaultdict': 'dict',
+                    'OrderedDict': 'dict',
+                    'Counter': 'dict',
+                    'set': 'set',
+                    'tuple': 'tuple',
+                    'deque': 'deque',
+                    'str': 'str'
+                };
+                return aliases[constructor[1]] || '';
+            }
+            return '';
+        };
+
+        // Function parameters are the main source of types in LeetCode templates:
+        // def twoSum(self, nums: List[int], target: int) -> List[int]:
+        const defRe = /\bdef\s+[a-zA-Z_]\w*\s*\(/g;
+        let m;
+        while ((m = defRe.exec(code)) !== null) {
+            const openIndex = code.indexOf('(', m.index);
+            let depth = 0;
+            let closeIndex = -1;
+            let quote = '';
+            let escaped = false;
+            for (let i = openIndex; i < code.length; i++) {
+                const ch = code[i];
+                if (quote) {
+                    if (escaped) escaped = false;
+                    else if (ch === '\\') escaped = true;
+                    else if (ch === quote) quote = '';
+                    continue;
+                }
+                if (ch === '"' || ch === "'") {
+                    quote = ch;
+                    continue;
+                }
+                if (ch === '(') depth++;
+                else if (ch === ')' && --depth === 0) {
+                    closeIndex = i;
+                    break;
+                }
+            }
+            if (closeIndex === -1) continue;
+
+            const paramsText = code.substring(openIndex + 1, closeIndex);
+            for (const rawParam of splitTopLevel(paramsText, ',')) {
+                const param = rawParam.trim();
+                if (!param || param === '/' || param === '*') continue;
+                const colonIndex = findTopLevelChar(param, ':');
+                const equalsIndex = findTopLevelChar(param, '=');
+                const nameEnd = colonIndex !== -1 ? colonIndex :
+                    (equalsIndex !== -1 ? equalsIndex : param.length);
+                const name = param.substring(0, nameEnd).replace(/^\*+/, '').trim();
+
+                if (colonIndex !== -1) {
+                    const typeEnd = equalsIndex !== -1 && equalsIndex > colonIndex ? equalsIndex : param.length;
+                    addVariable(name, param.substring(colonIndex + 1, typeEnd).trim());
+                } else if (equalsIndex !== -1) {
+                    const inferredType = inferPythonExpressionType(param.substring(equalsIndex + 1));
+                    if (inferredType) addVariable(name, inferredType);
+                }
+            }
+            defRe.lastIndex = closeIndex + 1;
         }
 
-        // Infer type from assignment: var = [] / [1,2,3] / {} / {1,2} / {'a':1} / set() / dict() / deque()
-        const inferRe = /([a-zA-Z_]\w*)\s*=\s*(\[|list\s*\(|deque\s*\(|set\s*\(|dict\s*\(|\{)/g;
-        while ((m = inferRe.exec(code)) !== null) {
+        // Annotated assignments outside function signatures.
+        const hintRe = /^\s*(?:self\.)?([a-zA-Z_]\w*)\s*:\s*(.+?)(?:\s*=\s*.+)?\s*$/gm;
+        while ((m = hintRe.exec(code)) !== null) {
+            let rawType = m[2].trim();
+            const equalsIndex = findTopLevelChar(rawType, '=');
+            if (equalsIndex !== -1) rawType = rawType.substring(0, equalsIndex).trim();
+            addVariable(m[1], rawType);
+        }
+
+        // Infer common built-in containers from assignments and comprehensions.
+        const assignmentRe = /^\s*(?:self\.)?([a-zA-Z_]\w*)\s*=\s*(.+)$/gm;
+        while ((m = assignmentRe.exec(code)) !== null) {
             const name = m[1];
             if (KEYWORD_BLOCKLIST.has(name) || varTable.has(name)) continue;
-            const init = m[2];
-
-            let inferredType = 'list';
-            if (init === '{') {
-                // Peek ahead: if content has ':' it's a dict, otherwise set
-                const after = code.substring(m.index + m[0].length);
-                const close = after.indexOf('}');
-                const content = close !== -1 ? after.substring(0, close) : '';
-                inferredType = /:\s/.test(content) ? 'dict' : 'set';
-            } else if (init.startsWith('set')) {
-                inferredType = 'set';
-            } else if (init.startsWith('dict')) {
-                inferredType = 'dict';
-            } else if (init.startsWith('deque')) {
-                inferredType = 'deque';
+            const inferredType = inferPythonExpressionType(m[2]);
+            if (inferredType) {
+                addVariable(name, inferredType);
             }
-
-            varTable.set(name, {
-                type: inferredType,
-                normalizedType: inferredType
-            });
         }
 
         return varTable;
@@ -1069,14 +1369,33 @@
     //  SECTION 5: Suggestion Factories
     // ============================================================
 
-    function makeMemberSuggestions(methods, monaco, range) {
-        return methods.map(m => ({
-            label: m,
-            kind: monaco.languages.CompletionItemKind.Method,
-            insertText: m,
-            sortText: '00_' + m,
-            range: range
-        }));
+    function makeMemberSuggestions(typeName, typeInfo, monaco, range, prefix = '') {
+        const suggestions = [];
+        const seen = new Set();
+        const methods = Array.isArray(typeInfo && typeInfo.methods) ? typeInfo.methods : [];
+
+        for (const entry of methods) {
+            if (typeof entry !== 'string') continue;
+            // Keep one method per completion item even if an API entry is
+            // accidentally written as a comma/dunhao-separated string.
+            const names = entry.split(/[、,，]/);
+            for (const rawName of names) {
+                const name = rawName.trim();
+                if (!name || !name.startsWith(prefix) || seen.has(name)) continue;
+                seen.add(name);
+                suggestions.push({
+                    label: name,
+                    kind: monaco.languages.CompletionItemKind.Method,
+                    insertText: name,
+                    filterText: name,
+                    detail: `${typeName} member`,
+                    sortText: '00_' + name,
+                    range: range
+                });
+            }
+        }
+
+        return suggestions;
     }
 
     function makeSnippetSuggestions(snippets, monaco, range) {
@@ -1107,7 +1426,7 @@
     }
 
     function makeTypeSuggestions(apiDict, monaco, range) {
-        return Object.keys(apiDict).map(name => ({
+        return Object.keys(apiDict).filter(name => !apiDict[name].hidden).map(name => ({
             label: name,
             kind: monaco.languages.CompletionItemKind.Class,
             insertText: name,
@@ -1121,15 +1440,14 @@
     // ============================================================
 
     function registerCppCompletion(monaco) {
-        let varTable = new Map();
-        let funcSet = new Set();
+        const indexByModel = new WeakMap();
 
         const buildIndex = (model) => {
             try {
                 const code = model.getValue();
-                varTable = buildCppVarTable(code, model, { lineNumber: 99999, column: 1 });
+                const varTable = buildCppVarTable(code, model, { lineNumber: 99999, column: 1 });
                 // Extract function/method names: "word(" patterns, excluding keywords
-                funcSet = new Set();
+                const funcSet = new Set();
                 const funcRe = /\b([a-zA-Z_]\w*)\s*\(/g;
                 let m;
                 while ((m = funcRe.exec(code)) !== null) {
@@ -1138,15 +1456,39 @@
                         funcSet.add(name);
                     }
                 }
+                const index = {
+                    varTable: varTable,
+                    funcSet: funcSet,
+                    version: model.getVersionId ? model.getVersionId() : code
+                };
+                indexByModel.set(model, index);
+                return index;
             } catch (e) { /* ignore parse errors during live editing */ }
+            return { varTable: new Map(), funcSet: new Set(), version: null };
         };
 
-        const debouncedBuild = debounce(buildIndex, 300);
+        const debouncedBuild = debounce(buildIndex, 200);
+        const watchedModels = new WeakSet();
 
-        monaco.languages.registerCompletionItemProvider('cpp', {
-            triggerCharacters: ['.', '>', ':', '<', '"'],
+        const watchModel = (model) => {
+            if (watchedModels.has(model) || !model.onDidChangeContent) return;
+            watchedModels.add(model);
+            model.onDidChangeContent(() => debouncedBuild(model));
+        };
+
+        const getIndex = (model, forceFresh = false) => {
+            watchModel(model);
+            const version = model.getVersionId ? model.getVersionId() : model.getValue();
+            const current = indexByModel.get(model);
+            if (!current || (forceFresh && current.version !== version)) return buildIndex(model);
+            return current;
+        };
+
+        const completionProvider = {
+            triggerCharacters: ['.', '>', ':', '<', '"', ...IDENTIFIER_TRIGGER_CHARACTERS],
             provideCompletionItems: (model, position) => {
                 try {
+                    let { varTable, funcSet } = getIndex(model);
                     const word = model.getWordUntilPosition(position);
                     const range = getRange(position, word);
 
@@ -1174,25 +1516,22 @@
                         return { suggestions };
                     }
 
-                    // --- Member access: var. or var-> or var:: ---
-                    const memberMatch = textUntil.trim().match(/([a-zA-Z_]\w*)\s*(\.|->|::)$/);
+                    // --- Member access: var. / var->, including a typed prefix ---
+                    const memberMatch = textUntil.trim().match(/([a-zA-Z_]\w*)\s*(?:\.|->)\s*([a-zA-Z_]\w*)?$/);
                     if (memberMatch) {
+                        ({ varTable } = getIndex(model, true));
                         const varName = memberMatch[1];
-                        let varInfo = varTable.get(varName);
-                        // varTable may be stale — force a sync rebuild on miss
-                        if (!varInfo) {
-                            buildIndex(model);
-                            varInfo = varTable.get(varName);
-                        }
+                        const memberPrefix = memberMatch[2] || '';
+                        const varInfo = varTable.get(varName);
                         if (varInfo) {
                             const api = CPP_API[varInfo.normalizedType];
                             if (api && api.methods) {
-                                return { suggestions: makeMemberSuggestions(api.methods, monaco, range) };
+                                return { suggestions: makeMemberSuggestions(varInfo.normalizedType, api, monaco, range, memberPrefix) };
                             }
                         }
                         const knownType = CPP_API[varName];
                         if (knownType) {
-                            return { suggestions: makeMemberSuggestions(knownType.methods, monaco, range) };
+                            return { suggestions: makeMemberSuggestions(varName, knownType, monaco, range, memberPrefix) };
                         }
                         return { suggestions: [] };
                     }
@@ -1243,27 +1582,26 @@
                     return { suggestions: [] };
                 }
             }
-        });
+        };
+        registerCompletionProvider(monaco, LANGUAGE_IDS.cpp, completionProvider);
 
         const initModel = () => {
             const models = monaco.editor.getModels();
-            if (models.length > 0) {
-                buildIndex(models[0]);
-                models[0].onDidChangeContent(() => debouncedBuild(models[0]));
+            for (const model of models) {
+                if (isModelLanguage(model, LANGUAGE_IDS.cpp)) {
+                    buildIndex(model);
+                    watchModel(model);
+                }
             }
         };
 
         // Wire model change listener to rebuild index
         monaco.editor.onDidCreateEditor((editor) => {
             setTimeout(() => {
-                try {
-                    editor.updateOptions({ suggestOnTriggerCharacters: true });
-                    editor.updateOptions({ quickSuggestions: { comments: 'on', strings: 'on', other: 'on' } });
-                } catch (_) {}
                 const model = editor.getModel();
-                if (model && model.getLanguageId() === 'cpp') {
+                if (isModelLanguage(model, LANGUAGE_IDS.cpp)) {
                     buildIndex(model);
-                    model.onDidChangeContent(() => debouncedBuild(model));
+                    watchModel(model);
                 }
             }, 300);
         });
@@ -1272,14 +1610,13 @@
     }
 
     function registerJavaCompletion(monaco) {
-        let varTable = new Map();
-        let funcSet = new Set();
+        const indexByModel = new WeakMap();
 
         const buildIndex = (model) => {
             try {
                 const code = model.getValue();
-                varTable = buildJavaVarTable(code, model, { lineNumber: 99999, column: 1 });
-                funcSet = new Set();
+                const varTable = buildJavaVarTable(code, model, { lineNumber: 99999, column: 1 });
+                const funcSet = new Set();
                 const funcRe = /\b([a-zA-Z_]\w*)\s*\(/g;
                 let m;
                 while ((m = funcRe.exec(code)) !== null) {
@@ -1288,15 +1625,39 @@
                         funcSet.add(name);
                     }
                 }
+                const index = {
+                    varTable: varTable,
+                    funcSet: funcSet,
+                    version: model.getVersionId ? model.getVersionId() : code
+                };
+                indexByModel.set(model, index);
+                return index;
             } catch (e) {}
+            return { varTable: new Map(), funcSet: new Set(), version: null };
         };
 
-        const debouncedBuild = debounce(buildIndex, 300);
+        const debouncedBuild = debounce(buildIndex, 200);
+        const watchedModels = new WeakSet();
 
-        monaco.languages.registerCompletionItemProvider('java', {
-            triggerCharacters: ['.'],
+        const watchModel = (model) => {
+            if (watchedModels.has(model) || !model.onDidChangeContent) return;
+            watchedModels.add(model);
+            model.onDidChangeContent(() => debouncedBuild(model));
+        };
+
+        const getIndex = (model, forceFresh = false) => {
+            watchModel(model);
+            const version = model.getVersionId ? model.getVersionId() : model.getValue();
+            const current = indexByModel.get(model);
+            if (!current || (forceFresh && current.version !== version)) return buildIndex(model);
+            return current;
+        };
+
+        const completionProvider = {
+            triggerCharacters: ['.', ...IDENTIFIER_TRIGGER_CHARACTERS],
             provideCompletionItems: (model, position) => {
                 try {
+                    let { varTable, funcSet } = getIndex(model);
                     const word = model.getWordUntilPosition(position);
                     const range = getRange(position, word);
 
@@ -1305,23 +1666,21 @@
                         endLineNumber: position.lineNumber, endColumn: position.column
                     });
 
-                    const memberMatch = textUntil.trim().match(/([a-zA-Z_]\w*)\.$/);
+                    const memberMatch = textUntil.trim().match(/([a-zA-Z_]\w*)\.\s*([a-zA-Z_]\w*)?$/);
                     if (memberMatch) {
+                        ({ varTable } = getIndex(model, true));
                         const varName = memberMatch[1];
-                        let varInfo = varTable.get(varName);
-                        if (!varInfo) {
-                            buildIndex(model);
-                            varInfo = varTable.get(varName);
-                        }
+                        const memberPrefix = memberMatch[2] || '';
+                        const varInfo = varTable.get(varName);
                         if (varInfo) {
                             const api = JAVA_API[varInfo.normalizedType];
                             if (api && api.methods) {
-                                return { suggestions: makeMemberSuggestions(api.methods, monaco, range) };
+                                return { suggestions: makeMemberSuggestions(varInfo.normalizedType, api, monaco, range, memberPrefix) };
                             }
                         }
                         const knownType = JAVA_API[varName];
                         if (knownType) {
-                            return { suggestions: makeMemberSuggestions(knownType.methods, monaco, range) };
+                            return { suggestions: makeMemberSuggestions(varName, knownType, monaco, range, memberPrefix) };
                         }
                         return { suggestions: [] };
                     }
@@ -1357,38 +1716,36 @@
                     return { suggestions: [] };
                 }
             }
-        });
+        };
+        registerCompletionProvider(monaco, LANGUAGE_IDS.java, completionProvider);
 
         monaco.editor.onDidCreateEditor((editor) => {
             setTimeout(() => {
-                try {
-                    editor.updateOptions({ suggestOnTriggerCharacters: true });
-                    editor.updateOptions({ quickSuggestions: { comments: 'on', strings: 'on', other: 'on' } });
-                } catch (_) {}
                 const model = editor.getModel();
-                if (model && model.getLanguageId() === 'java') {
+                if (isModelLanguage(model, LANGUAGE_IDS.java)) {
                     buildIndex(model);
-                    model.onDidChangeContent(() => debouncedBuild(model));
+                    watchModel(model);
                 }
             }, 300);
         });
 
         const models = monaco.editor.getModels();
-        if (models.length > 0) {
-            buildIndex(models[0]);
-            models[0].onDidChangeContent(() => debouncedBuild(models[0]));
+        for (const model of models) {
+            if (isModelLanguage(model, LANGUAGE_IDS.java)) {
+                buildIndex(model);
+                watchModel(model);
+            }
         }
     }
 
     function registerPythonCompletion(monaco) {
-        let varTable = new Map();
-        let funcSet = new Set();
+        const indexByModel = new WeakMap();
 
         const buildIndex = (model) => {
             try {
                 const code = model.getValue();
-                varTable = buildPythonVarTable(code, model, { lineNumber: 99999, column: 1 });
-                funcSet = new Set();
+                const varTable = buildPythonVarTable(code, model, { lineNumber: 99999, column: 1 });
+                const funcSet = new Set();
                 // Python: def name( and name( patterns
                 const funcRe = /\b(?:def\s+)?([a-zA-Z_]\w*)\s*\(/g;
                 let m;
@@ -1398,15 +1755,39 @@
                         funcSet.add(name);
                     }
                 }
+                const index = {
+                    varTable: varTable,
+                    funcSet: funcSet,
+                    version: model.getVersionId ? model.getVersionId() : code
+                };
+                indexByModel.set(model, index);
+                return index;
             } catch (e) {}
+            return { varTable: new Map(), funcSet: new Set(), version: null };
         };
 
-        const debouncedBuild = debounce(buildIndex, 300);
+        const debouncedBuild = debounce(buildIndex, 200);
+        const watchedModels = new WeakSet();
 
-        monaco.languages.registerCompletionItemProvider('python', {
-            triggerCharacters: ['.'],
+        const watchModel = (model) => {
+            if (watchedModels.has(model) || !model.onDidChangeContent) return;
+            watchedModels.add(model);
+            model.onDidChangeContent(() => debouncedBuild(model));
+        };
+
+        const getIndex = (model, forceFresh = false) => {
+            watchModel(model);
+            const version = model.getVersionId ? model.getVersionId() : model.getValue();
+            const current = indexByModel.get(model);
+            if (!current || (forceFresh && current.version !== version)) return buildIndex(model);
+            return current;
+        };
+
+        const completionProvider = {
+            triggerCharacters: ['.', ...IDENTIFIER_TRIGGER_CHARACTERS],
             provideCompletionItems: (model, position) => {
                 try {
+                    let { varTable, funcSet } = getIndex(model);
                     const word = model.getWordUntilPosition(position);
                     const range = getRange(position, word);
 
@@ -1415,23 +1796,21 @@
                         endLineNumber: position.lineNumber, endColumn: position.column
                     });
 
-                    const memberMatch = textUntil.trim().match(/([a-zA-Z_]\w*)\.$/);
+                    const memberMatch = textUntil.trim().match(/([a-zA-Z_]\w*)\.\s*([a-zA-Z_]\w*)?$/);
                     if (memberMatch) {
+                        ({ varTable } = getIndex(model, true));
                         const varName = memberMatch[1];
-                        let varInfo = varTable.get(varName);
-                        if (!varInfo) {
-                            buildIndex(model);
-                            varInfo = varTable.get(varName);
-                        }
+                        const memberPrefix = memberMatch[2] || '';
+                        const varInfo = varTable.get(varName);
                         if (varInfo) {
                             const api = PYTHON_API[varInfo.normalizedType];
                             if (api && api.methods) {
-                                return { suggestions: makeMemberSuggestions(api.methods, monaco, range) };
+                                return { suggestions: makeMemberSuggestions(varInfo.normalizedType, api, monaco, range, memberPrefix) };
                             }
                         }
                         const knownType = PYTHON_API[varName];
                         if (knownType) {
-                            return { suggestions: makeMemberSuggestions(knownType.methods, monaco, range) };
+                            return { suggestions: makeMemberSuggestions(varName, knownType, monaco, range, memberPrefix) };
                         }
                         return { suggestions: [] };
                     }
@@ -1480,26 +1859,25 @@
                     return { suggestions: [] };
                 }
             }
-        });
+        };
+        registerCompletionProvider(monaco, LANGUAGE_IDS.python, completionProvider);
 
         monaco.editor.onDidCreateEditor((editor) => {
             setTimeout(() => {
-                try {
-                    editor.updateOptions({ suggestOnTriggerCharacters: true });
-                    editor.updateOptions({ quickSuggestions: { comments: 'on', strings: 'on', other: 'on' } });
-                } catch (_) {}
                 const model = editor.getModel();
-                if (model && model.getLanguageId() === 'python') {
+                if (isModelLanguage(model, LANGUAGE_IDS.python)) {
                     buildIndex(model);
-                    model.onDidChangeContent(() => debouncedBuild(model));
+                    watchModel(model);
                 }
             }, 300);
         });
 
         const models = monaco.editor.getModels();
-        if (models.length > 0) {
-            buildIndex(models[0]);
-            models[0].onDidChangeContent(() => debouncedBuild(models[0]));
+        for (const model of models) {
+            if (isModelLanguage(model, LANGUAGE_IDS.python)) {
+                buildIndex(model);
+                watchModel(model);
+            }
         }
     }
 
@@ -1522,8 +1900,11 @@
                         const api = apis[lang];
                         if (api && api[word.word]) {
                             const methods = api[word.word].methods || [];
-                            const methodList = methods.slice(0, 15).join(', ');
-                            const more = methods.length > 15 ? ` (+${methods.length - 15} more)` : '';
+                            const methodList = methods.slice(0, 15)
+                                .map(method => `- \`${method}\``)
+                                .join('\n');
+                            const more = methods.length > 15 ?
+                                `\n\n_${methods.length - 15} more methods_` : '';
                             return {
                                 range: {
                                     startLineNumber: position.lineNumber,
@@ -1533,7 +1914,7 @@
                                 },
                                 contents: [
                                     { value: `**${word.word}** — ${lang} type` },
-                                    { value: `Methods: ${methodList}${more}` }
+                                    { value: methodList + more }
                                 ]
                             };
                         }
@@ -1686,10 +2067,7 @@
             monaco.editor.onDidCreateEditor((editor) => {
                 setTimeout(() => {
                     try {
-                        editor.updateOptions({
-                            suggestOnTriggerCharacters: true,
-                            quickSuggestions: { comments: 'on', strings: 'on', other: 'on' }
-                        });
+                        configureEditorSuggestions(editor);
                     } catch (e) {
                         console.warn('[LeetFill] Failed to update editor options:', e.message);
                     }
@@ -1702,10 +2080,7 @@
                 const editors = monaco.editor.getEditors ? monaco.editor.getEditors() : [];
                 for (const editor of editors) {
                     try {
-                        editor.updateOptions({
-                            suggestOnTriggerCharacters: true,
-                            quickSuggestions: { comments: 'on', strings: 'on', other: 'on' }
-                        });
+                        configureEditorSuggestions(editor);
                     } catch (_) {}
                 }
             }
@@ -1731,7 +2106,7 @@
                 console.warn('[LeetFill] Failed to register signature providers:', e.message);
             }
 
-            console.log('%c[LeetFill] v1.0.2 %cC++ | Java | Python — method completion, snippets, headers, signatures loaded.',
+            console.log('%c[LeetFill] v1.0.5 %cC++ | Java | Python — method completion, snippets, headers, signatures loaded.',
                 'background:#1a1a2e;color:#e94560;padding:2px 6px;font-weight:bold',
                 'color:#aaa');
         } catch (e) {
