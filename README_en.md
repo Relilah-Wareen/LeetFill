@@ -15,7 +15,7 @@ Tampermonkey userscript that adds **context-aware autocompletion** to LeetCode's
 | Container methods (`.push_back`, `.add`, `.append`...) | ✔ | ✔ | ✔ |
 | Algorithm snippets (`for`, `while`, `dfs`, `bfs`, `binary_search`) | ✔ | ✔ | ✔ |
 | Variable type tracking (`vector<int> nums; nums.` → vector methods) | ✔ | ✔ | ✔ |
-| Function signature hints (parameter types inside parentheses) | ✔ | — | ✔ |
+| Function signature hints (parameter types inside parentheses) | ✔ | ✔ | ✔ |
 | Hover to see type methods | ✔ | ✔ | ✔ |
 | Chinese punctuation and full-width symbol errors | ✔ | ✔ | ✔ |
 
@@ -37,7 +37,9 @@ Type a class name followed by a dot (e.g. `Arrays.`) for static methods and cons
 | `Integer.` | `MAX_VALUE`, `bitCount`, `numberOfTrailingZeros` |
 | `Arrays.stream(nums).` for an `int[]` | `sum`, `max`, `boxed` |
 
-Suggestions come from a built-in selection of Java 21 APIs. LeetFill does not check compilation and may miss types in complex expressions.
+Type `(` to see a method signature and `,` to highlight the next parameter. For example, after declaring `Map<String, Integer> counts`, typing `counts.put("a",` highlights `Integer value`. Hints also cover common constructors and helper methods such as `dfs` declared in the current file.
+
+LeetFill ranks overloads by argument count and inferred types. Completions and signatures use a built-in selection of Java 21 APIs. LeetFill does not check compilation and may miss types in complex expressions.
 
 ### Install
 
@@ -60,4 +62,4 @@ Open any LeetCode problem page, type `.` or `->` to see suggestions.
 
 ---
 
-<p align="center">v1.0.7 · MIT License · <a href="https://github.com/Relilah-Wareen/LeetFill">GitHub</a></p>
+<p align="center">v1.0.8 · MIT License · <a href="https://github.com/Relilah-Wareen/LeetFill">GitHub</a></p>

@@ -15,7 +15,7 @@
 | 容器方法补全（`.push_back`、`.add`、`.append` 等） | ✔ | ✔ | ✔ |
 | 算法代码片段（`for`、`while`、`dfs`、`bfs`、`binary_search`） | ✔ | ✔ | ✔ |
 | 变量类型追踪（输入 `nums.` 自动识别 `vector` 方法） | ✔ | ✔ | ✔ |
-| 函数签名提示（括号内显示参数类型） | ✔ | — | ✔ |
+| 函数签名提示（括号内显示参数类型） | ✔ | ✔ | ✔ |
 | 鼠标悬停查看类型方法 | ✔ | ✔ | ✔ |
 | 中文标点和全角符号错误提示 | ✔ | ✔ | ✔ |
 
@@ -37,7 +37,9 @@ Python 会自动识别 LeetCode 函数参数中的 `List[int]`、`list[int]`、`
 | `Integer.` | `MAX_VALUE`、`bitCount`、`numberOfTrailingZeros` |
 | `Arrays.stream(nums).`（`nums` 为 `int[]`） | `sum`、`max`、`boxed` |
 
-补全使用内置的 Java 21 常用 API 词典，不检查代码能否编译。部分复杂表达式可能无法推断类型。
+输入 `(` 时会显示方法签名，输入 `,` 时会高亮下一个参数。例如，声明 `Map<String, Integer> counts` 后输入 `counts.put("a",`，提示会高亮 `Integer value`。提示也支持常见构造器和当前文件中定义的 `dfs` 等辅助方法。
+
+脚本根据参数数量和已识别的类型优先显示匹配的重载。补全和签名提示使用内置的 Java 21 常用 API 词典，不检查代码能否编译。部分复杂表达式可能无法推断类型。
 
 ### 安装方法
 
@@ -60,4 +62,4 @@ Python 会自动识别 LeetCode 函数参数中的 `List[int]`、`list[int]`、`
 
 ---
 
-<p align="center">v1.0.7 · MIT 协议 · <a href="https://github.com/Relilah-Wareen/LeetFill">GitHub</a></p>
+<p align="center">v1.0.8 · MIT 协议 · <a href="https://github.com/Relilah-Wareen/LeetFill">GitHub</a></p>
