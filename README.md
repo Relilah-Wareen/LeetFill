@@ -23,7 +23,21 @@
 
 代码中的中文标点和全角符号（如 `，`、`；`、`（`、`）` 和全角空格）会显示红色波浪线。悬停可查看建议的半角写法，修正后提示自动消失。检查会跳过注释和字符串。
 
-Python 会自动识别 LeetCode 函数参数中的 `List[int]`、`list[int]`、`Dict`、`Set`、`Tuple`、`Optional[TreeNode]` 等类型注解，也会从 `[]`、`{}`、集合字面量和 `deque()` 等常见赋值中推断类型。Java 支持数组、嵌套泛型以及 `var x = new Type()`。
+Python 会自动识别 LeetCode 函数参数中的 `List[int]`、`list[int]`、`Dict`、`Set`、`Tuple`、`Optional[TreeNode]` 等类型注解，也会从 `[]`、`{}`、集合字面量和 `deque()` 等常见赋值中推断类型。
+
+### Java 21 常用补全
+
+输入类名和点号（如 `Arrays.`）可查看静态方法和常量。输入变量名和点号可查看实例成员。脚本能识别数组、嵌套泛型、常见的 `var` 初始化和部分链式调用。
+
+| 输入 | 补全示例 |
+|---|---|
+| `List<Integer> nums;` 后输入 `nums.` | `getFirst`、`getLast`、`removeLast`、`reversed` |
+| `PriorityQueue<int[]> pq;` 后输入 `pq.` | `offer`、`peek`、`poll` |
+| `Arrays.` | `sort`、`binarySearch`、`fill`、`copyOfRange` |
+| `Integer.` | `MAX_VALUE`、`bitCount`、`numberOfTrailingZeros` |
+| `Arrays.stream(nums).`（`nums` 为 `int[]`） | `sum`、`max`、`boxed` |
+
+补全使用内置的 Java 21 常用 API 词典，不检查代码能否编译。部分复杂表达式可能无法推断类型。
 
 ### 安装方法
 
@@ -46,4 +60,4 @@ Python 会自动识别 LeetCode 函数参数中的 `List[int]`、`list[int]`、`
 
 ---
 
-<p align="center">v1.0.6 · MIT 协议 · <a href="https://github.com/Relilah-Wareen/LeetFill">GitHub</a></p>
+<p align="center">v1.0.7 · MIT 协议 · <a href="https://github.com/Relilah-Wareen/LeetFill">GitHub</a></p>

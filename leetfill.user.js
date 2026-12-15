@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         LeetFill
 // @namespace    https://github.com/Relilah-Wareen/LeetFill
-// @version      1.0.6
-// @description  Context-aware code completion for LeetCode's Monaco editor. Supports C++, Java, Python — container methods, algorithm snippets (for/while/dfs/bfs), variable type tracking, #include headers, function signature hints, and Chinese punctuation errors.
+// @version      1.0.7
+// @description  Context-aware code completion for LeetCode's Monaco editor. Supports C++, Java 21, Python — container methods, algorithm snippets (for/while/dfs/bfs), variable type tracking, #include headers, function signature hints, and Chinese punctuation errors.
 // @author       Relilah-Wareen
 // @license      MIT
 // @match        https://leetcode.com/problems/*
@@ -18,7 +18,7 @@
 
     // ============================================================
     //  SECTION 1: API Dictionaries
-    //  Each entry: { label, methods: [...], signatures: {...} }
+    //  Java entries can also include fields, staticMethods, staticFields and nestedTypes.
     //  signatures: methodName -> { params: [...], return: '...' }
     // ============================================================
 
@@ -331,12 +331,68 @@
         { label: 'regex',        detail: 'Regular expression matching' },
     ];
 
-    // --- Java Collections Methods ---
+    // --- Java 21: common LeetCode APIs ---
+    // Keep static members separate. Interface factories such as List.of are not inherited.
+    const JAVA_COLLECTION = [
+        'add', 'remove', 'size', 'isEmpty', 'clear', 'contains', 'toArray', 'iterator',
+        'addAll', 'removeAll', 'removeIf', 'retainAll', 'containsAll', 'forEach', 'stream', 'parallelStream'
+    ];
+    const JAVA_ENDS = ['getFirst', 'getLast', 'removeFirst', 'removeLast', 'reversed'];
+    const JAVA_SEQUENCED = [...JAVA_ENDS, 'addFirst', 'addLast'];
+    const JAVA_LIST = [
+        ...JAVA_COLLECTION, ...JAVA_SEQUENCED, 'get', 'set', 'indexOf', 'lastIndexOf',
+        'subList', 'listIterator', 'sort', 'replaceAll'
+    ];
+    const JAVA_QUEUE = [...JAVA_COLLECTION, 'offer', 'poll', 'peek', 'element'];
+    const JAVA_DEQUE = [
+        ...JAVA_QUEUE, ...JAVA_SEQUENCED, 'offerFirst', 'offerLast', 'pollFirst', 'pollLast',
+        'peekFirst', 'peekLast', 'push', 'pop', 'removeFirstOccurrence', 'removeLastOccurrence', 'descendingIterator'
+    ];
+    const JAVA_MAP = [
+        'put', 'get', 'remove', 'containsKey', 'containsValue', 'size', 'isEmpty', 'clear',
+        'keySet', 'values', 'entrySet', 'getOrDefault', 'putIfAbsent', 'putAll', 'replace',
+        'replaceAll', 'forEach', 'computeIfAbsent', 'computeIfPresent', 'compute', 'merge'
+    ];
+    const JAVA_MAP_VIEWS = [
+        'firstEntry', 'lastEntry', 'pollFirstEntry', 'pollLastEntry', 'reversed',
+        'sequencedKeySet', 'sequencedValues', 'sequencedEntrySet'
+    ];
+    const JAVA_SEQUENCED_MAP = [...JAVA_MAP, ...JAVA_MAP_VIEWS, 'putFirst', 'putLast'];
+    // Sorted containers determine their own order. Positional insertion would throw.
+    const JAVA_SORTED_MAP = [
+        ...JAVA_MAP, ...JAVA_MAP_VIEWS, 'firstKey', 'lastKey', 'headMap', 'tailMap', 'subMap', 'comparator'
+    ];
+    const JAVA_NAVIGABLE_MAP = [
+        ...JAVA_SORTED_MAP, 'floorKey', 'ceilingKey', 'lowerKey', 'higherKey', 'floorEntry',
+        'ceilingEntry', 'lowerEntry', 'higherEntry', 'descendingMap', 'navigableKeySet', 'descendingKeySet'
+    ];
+    const JAVA_SORTED_SET = [
+        ...JAVA_COLLECTION, ...JAVA_ENDS, 'first', 'last', 'headSet', 'tailSet', 'subSet', 'comparator'
+    ];
+    const JAVA_NAVIGABLE_SET = [
+        ...JAVA_SORTED_SET, 'floor', 'ceiling', 'higher', 'lower', 'pollFirst', 'pollLast',
+        'descendingSet', 'descendingIterator'
+    ];
+    const JAVA_INTEGER_UTILS = [
+        'valueOf', 'compare', 'compareUnsigned', 'min', 'max', 'sum', 'signum', 'toString',
+        'toBinaryString', 'toHexString', 'toOctalString', 'toUnsignedString', 'bitCount',
+        'highestOneBit', 'lowestOneBit', 'numberOfLeadingZeros', 'numberOfTrailingZeros',
+        'reverse', 'reverseBytes', 'rotateLeft', 'rotateRight', 'divideUnsigned', 'remainderUnsigned'
+    ];
+    const JAVA_INTEGER_FIELDS = ['MAX_VALUE', 'MIN_VALUE', 'SIZE', 'BYTES'];
+    const JAVA_NUMBER = ['intValue', 'longValue', 'doubleValue', 'compareTo', 'equals', 'toString'];
+    const JAVA_STREAM = [
+        'filter', 'map', 'flatMap', 'distinct', 'sorted', 'limit', 'skip', 'takeWhile', 'dropWhile',
+        'peek', 'forEach', 'forEachOrdered', 'toArray', 'collect', 'reduce', 'count', 'min', 'max',
+        'anyMatch', 'allMatch', 'noneMatch', 'findFirst', 'findAny', 'iterator'
+    ];
+    const JAVA_STREAM_FACTORIES = ['of', 'empty', 'iterate', 'generate', 'concat'];
+    const JAVA_NUMBER_STREAM = [...JAVA_STREAM, 'mapToObj', 'boxed', 'sum', 'average', 'summaryStatistics'];
+    const JAVA_OPTIONAL = ['isPresent', 'isEmpty', 'ifPresent', 'orElse', 'orElseGet', 'orElseThrow', 'stream'];
+
     const JAVA_API = {
         'ArrayList': {
-            methods: ['add', 'get', 'set', 'remove', 'size', 'isEmpty', 'clear', 'contains',
-                      'indexOf', 'lastIndexOf', 'toArray', 'addAll', 'removeAll', 'retainAll',
-                      'subList', 'iterator', 'forEach', 'stream', 'sort', 'ensureCapacity', 'trimToSize'],
+            methods: [...JAVA_LIST, 'ensureCapacity', 'trimToSize'],
             signatures: {
                 'add':    { params: ['E element'], ret: 'boolean' },
                 'addAt':  { params: ['int index', 'E element'], ret: 'void' },
@@ -351,10 +407,7 @@
             }
         },
         'LinkedList': {
-            methods: ['add', 'get', 'set', 'remove', 'size', 'isEmpty', 'clear', 'contains',
-                      'addFirst', 'addLast', 'getFirst', 'getLast', 'removeFirst', 'removeLast',
-                      'peek', 'peekFirst', 'peekLast', 'poll', 'pollFirst', 'pollLast',
-                      'push', 'pop', 'offer', 'offerFirst', 'offerLast', 'indexOf', 'iterator'],
+            methods: [...new Set([...JAVA_LIST, ...JAVA_DEQUE])],
             signatures: {
                 'addFirst':    { params: ['E element'], ret: 'void' },
                 'addLast':     { params: ['E element'], ret: 'void' },
@@ -370,9 +423,8 @@
             }
         },
         'HashMap': {
-            methods: ['put', 'get', 'remove', 'containsKey', 'containsValue', 'size', 'isEmpty',
-                      'clear', 'keySet', 'values', 'entrySet', 'getOrDefault', 'putIfAbsent',
-                      'replace', 'forEach', 'computeIfAbsent', 'compute', 'merge'],
+            methods: JAVA_MAP,
+            staticMethods: ['newHashMap'],
             signatures: {
                 'put':          { params: ['K key', 'V value'], ret: 'V' },
                 'get':          { params: ['Object key'], ret: 'V' },
@@ -387,8 +439,8 @@
             }
         },
         'HashSet': {
-            methods: ['add', 'remove', 'contains', 'size', 'isEmpty', 'clear', 'iterator',
-                      'addAll', 'removeAll', 'retainAll', 'toArray', 'forEach', 'stream'],
+            methods: JAVA_COLLECTION,
+            staticMethods: ['newHashSet'],
             signatures: {
                 'add':      { params: ['E element'], ret: 'boolean' },
                 'remove':   { params: ['Object o'], ret: 'boolean' },
@@ -399,7 +451,7 @@
             }
         },
         'Stack': {
-            methods: ['push', 'pop', 'peek', 'empty', 'search', 'size'],
+            methods: [...JAVA_LIST, 'push', 'pop', 'peek', 'empty', 'search'],
             signatures: {
                 'push':   { params: ['E item'], ret: 'E' },
                 'pop':    { params: [], ret: 'E' },
@@ -410,7 +462,7 @@
             }
         },
         'Queue': {
-            methods: ['offer', 'poll', 'peek', 'element', 'size', 'isEmpty', 'add', 'remove'],
+            methods: JAVA_QUEUE,
             signatures: {
                 'offer':  { params: ['E element'], ret: 'boolean' },
                 'poll':   { params: [], ret: 'E' },
@@ -421,9 +473,7 @@
             }
         },
         'Deque': {
-            methods: ['addFirst', 'addLast', 'offerFirst', 'offerLast', 'removeFirst', 'removeLast',
-                      'pollFirst', 'pollLast', 'getFirst', 'getLast', 'peekFirst', 'peekLast',
-                      'push', 'pop', 'size', 'isEmpty'],
+            methods: JAVA_DEQUE,
             signatures: {
                 'addFirst':    { params: ['E element'], ret: 'void' },
                 'addLast':     { params: ['E element'], ret: 'void' },
@@ -434,8 +484,7 @@
             }
         },
         'PriorityQueue': {
-            methods: ['offer', 'poll', 'peek', 'size', 'isEmpty', 'clear', 'add', 'remove',
-                      'contains', 'iterator', 'toArray'],
+            methods: [...JAVA_QUEUE, 'comparator'],
             signatures: {
                 'offer':  { params: ['E element'], ret: 'boolean' },
                 'poll':   { params: [], ret: 'E' },
@@ -445,8 +494,7 @@
             }
         },
         'TreeMap': {
-            methods: ['put', 'get', 'remove', 'containsKey', 'firstKey', 'lastKey', 'floorKey',
-                      'ceilingKey', 'higherKey', 'lowerKey', 'size', 'isEmpty', 'clear', 'keySet'],
+            methods: JAVA_NAVIGABLE_MAP,
             signatures: {
                 'put':        { params: ['K key', 'V value'], ret: 'V' },
                 'get':        { params: ['Object key'], ret: 'V' },
@@ -457,8 +505,7 @@
             }
         },
         'TreeSet': {
-            methods: ['add', 'remove', 'contains', 'first', 'last', 'floor', 'ceiling', 'higher',
-                      'lower', 'size', 'isEmpty', 'clear', 'iterator'],
+            methods: JAVA_NAVIGABLE_SET,
             signatures: {
                 'add':     { params: ['E element'], ret: 'boolean' },
                 'first':   { params: [], ret: 'E' },
@@ -469,9 +516,11 @@
         },
         'String': {
             methods: ['length', 'charAt', 'substring', 'indexOf', 'lastIndexOf', 'contains',
-                      'startsWith', 'endsWith', 'replace', 'replaceAll', 'split', 'trim',
-                      'toLowerCase', 'toUpperCase', 'toCharArray', 'equals', 'compareTo',
-                      'isEmpty', 'isBlank', 'matches', 'join'],
+                      'startsWith', 'endsWith', 'replace', 'replaceAll', 'replaceFirst', 'split', 'trim',
+                      'toLowerCase', 'toUpperCase', 'toCharArray', 'equals', 'equalsIgnoreCase', 'compareTo',
+                      'isEmpty', 'isBlank', 'matches', 'repeat', 'strip', 'stripLeading', 'stripTrailing',
+                      'concat', 'chars', 'codePoints', 'codePointAt', 'getChars', 'lines', 'formatted'],
+            staticMethods: ['valueOf', 'join', 'format', 'copyValueOf'],
             signatures: {
                 'charAt':    { params: ['int index'], ret: 'char' },
                 'substring': { params: ['int beginIndex', 'int endIndex'], ret: 'String' },
@@ -483,9 +532,8 @@
             }
         },
         'List': {
-            methods: ['add', 'get', 'set', 'remove', 'size', 'isEmpty', 'clear', 'contains',
-                      'indexOf', 'lastIndexOf', 'toArray', 'addAll', 'removeAll', 'retainAll',
-                      'subList', 'iterator', 'forEach', 'stream', 'sort'],
+            methods: JAVA_LIST,
+            staticMethods: ['of', 'copyOf'],
             signatures: {
                 'add':    { params: ['E element'], ret: 'boolean' },
                 'get':    { params: ['int index'], ret: 'E' },
@@ -498,9 +546,9 @@
             }
         },
         'Map': {
-            methods: ['put', 'get', 'remove', 'containsKey', 'containsValue', 'size', 'isEmpty',
-                      'clear', 'keySet', 'values', 'entrySet', 'getOrDefault', 'putIfAbsent',
-                      'replace', 'forEach', 'computeIfAbsent', 'compute', 'merge'],
+            methods: JAVA_MAP,
+            staticMethods: ['of', 'ofEntries', 'entry', 'copyOf'],
+            nestedTypes: ['Entry'],
             signatures: {
                 'put':          { params: ['K key', 'V value'], ret: 'V' },
                 'get':          { params: ['Object key'], ret: 'V' },
@@ -514,8 +562,8 @@
             }
         },
         'Set': {
-            methods: ['add', 'remove', 'contains', 'size', 'isEmpty', 'clear', 'iterator',
-                      'addAll', 'removeAll', 'retainAll', 'toArray', 'forEach', 'stream'],
+            methods: JAVA_COLLECTION,
+            staticMethods: ['of', 'copyOf'],
             signatures: {
                 'add':      { params: ['E element'], ret: 'boolean' },
                 'remove':   { params: ['Object o'], ret: 'boolean' },
@@ -526,8 +574,9 @@
             }
         },
         'StringBuilder': {
-            methods: ['append', 'insert', 'delete', 'deleteCharAt', 'replace', 'reverse',
-                      'length', 'charAt', 'setCharAt', 'toString', 'substring'],
+            methods: ['append', 'insert', 'delete', 'deleteCharAt', 'replace', 'reverse', 'repeat',
+                      'length', 'isEmpty', 'charAt', 'setCharAt', 'setLength', 'toString', 'substring',
+                      'indexOf', 'lastIndexOf', 'capacity', 'ensureCapacity', 'appendCodePoint', 'chars', 'codePoints'],
             signatures: {
                 'append':      { params: ['String str'], ret: 'StringBuilder' },
                 'insert':      { params: ['int offset', 'String str'], ret: 'StringBuilder' },
@@ -538,9 +587,7 @@
             }
         },
         'Collection': {
-            methods: ['add', 'addAll', 'remove', 'removeAll', 'retainAll', 'contains',
-                      'containsAll', 'size', 'isEmpty', 'clear', 'iterator', 'toArray',
-                      'forEach', 'stream', 'parallelStream'],
+            methods: JAVA_COLLECTION,
             signatures: {
                 'add':      { params: ['E element'], ret: 'boolean' },
                 'remove':   { params: ['Object o'], ret: 'boolean' },
@@ -550,22 +597,128 @@
                 'clear':    { params: [], ret: 'void' }
             }
         },
+        // Collections, iterators and entries
+        'ArrayDeque': { methods: JAVA_DEQUE },
+        'SequencedCollection': { methods: [...JAVA_COLLECTION, ...JAVA_SEQUENCED] },
+        'SequencedSet': { methods: [...JAVA_COLLECTION, ...JAVA_SEQUENCED] },
+        'SequencedMap': { methods: JAVA_SEQUENCED_MAP },
+        'LinkedHashMap': { methods: JAVA_SEQUENCED_MAP, staticMethods: ['newLinkedHashMap', 'newHashMap'] },
+        'LinkedHashSet': { methods: [...JAVA_COLLECTION, ...JAVA_SEQUENCED], staticMethods: ['newLinkedHashSet', 'newHashSet'] },
+        'SortedMap': { methods: JAVA_SORTED_MAP },
+        'NavigableMap': { methods: JAVA_NAVIGABLE_MAP },
+        'SortedSet': { methods: JAVA_SORTED_SET },
+        'NavigableSet': { methods: JAVA_NAVIGABLE_SET },
+        'Entry': {
+            methods: ['getKey', 'getValue', 'setValue'],
+            staticMethods: ['comparingByKey', 'comparingByValue', 'copyOf'],
+            hidden: true // Map.Entry
+        },
+        'Iterator': { methods: ['hasNext', 'next', 'remove', 'forEachRemaining'] },
+        'ListIterator': {
+            methods: ['hasNext', 'next', 'remove', 'hasPrevious', 'previous', 'nextIndex', 'previousIndex', 'set', 'add']
+        },
+        'BitSet': {
+            methods: ['set', 'clear', 'flip', 'get', 'and', 'or', 'xor', 'andNot', 'intersects', 'cardinality',
+                      'nextSetBit', 'nextClearBit', 'previousSetBit', 'previousClearBit', 'length', 'isEmpty',
+                      'size', 'clone', 'toLongArray', 'toByteArray', 'stream'],
+            staticMethods: ['valueOf']
+        },
+        'Comparator': {
+            methods: ['compare', 'reversed', 'thenComparing', 'thenComparingInt', 'thenComparingLong', 'thenComparingDouble'],
+            staticMethods: ['naturalOrder', 'reverseOrder', 'comparing', 'comparingInt', 'comparingLong',
+                            'comparingDouble', 'nullsFirst', 'nullsLast']
+        },
+        'Arrays': {
+            staticMethods: ['sort', 'parallelSort', 'binarySearch', 'fill', 'copyOf', 'copyOfRange', 'asList',
+                            'stream', 'setAll', 'parallelSetAll', 'parallelPrefix', 'equals', 'deepEquals',
+                            'compare', 'compareUnsigned', 'mismatch', 'hashCode', 'deepHashCode', 'toString', 'deepToString']
+        },
+        'Collections': {
+            staticMethods: ['sort', 'binarySearch', 'reverse', 'reverseOrder', 'swap', 'shuffle', 'rotate',
+                            'min', 'max', 'frequency', 'fill', 'copy', 'addAll', 'replaceAll', 'disjoint',
+                            'nCopies', 'emptyList', 'emptySet', 'emptyMap', 'singleton', 'singletonList', 'singletonMap',
+                            'unmodifiableList', 'unmodifiableMap', 'unmodifiableSet']
+        },
+        'System': { staticMethods: ['arraycopy', 'currentTimeMillis', 'nanoTime'], staticFields: ['out', 'err'] },
+        'PrintStream': { methods: ['print', 'println', 'printf', 'format'], hidden: true },
+
+        // Numbers, bit manipulation and characters
+        'Math': {
+            staticMethods: ['max', 'min', 'abs', 'pow', 'sqrt', 'cbrt', 'ceil', 'floor', 'round', 'floorDiv',
+                            'floorMod', 'ceilDiv', 'ceilMod', 'clamp', 'log', 'log10', 'exp', 'hypot', 'signum',
+                            'addExact', 'subtractExact', 'multiplyExact', 'toIntExact', 'random', 'sin', 'cos', 'atan2'],
+            staticFields: ['PI', 'E', 'TAU']
+        },
+        'Integer': {
+            methods: JAVA_NUMBER, staticFields: JAVA_INTEGER_FIELDS,
+            staticMethods: [...JAVA_INTEGER_UTILS, 'parseInt', 'parseUnsignedInt', 'toUnsignedLong']
+        },
+        'Long': {
+            methods: JAVA_NUMBER, staticFields: JAVA_INTEGER_FIELDS,
+            staticMethods: [...JAVA_INTEGER_UTILS, 'parseLong', 'parseUnsignedLong']
+        },
+        'Double': {
+            methods: [...JAVA_NUMBER, 'isNaN', 'isInfinite'],
+            staticMethods: ['parseDouble', 'valueOf', 'compare', 'max', 'min', 'sum', 'isNaN', 'isFinite', 'isInfinite', 'toString'],
+            staticFields: [...JAVA_INTEGER_FIELDS, 'NaN', 'POSITIVE_INFINITY', 'NEGATIVE_INFINITY']
+        },
+        'Character': {
+            methods: ['charValue', 'compareTo', 'equals', 'toString'],
+            staticMethods: ['isDigit', 'isLetter', 'isLetterOrDigit', 'isUpperCase', 'isLowerCase', 'isWhitespace',
+                            'isAlphabetic', 'toUpperCase', 'toLowerCase', 'getNumericValue', 'digit', 'forDigit',
+                            'compare', 'valueOf', 'toString', 'toChars'],
+            staticFields: ['MIN_VALUE', 'MAX_VALUE']
+        },
+        'BigInteger': {
+            methods: [...JAVA_NUMBER, 'add', 'subtract', 'multiply', 'divide', 'remainder', 'mod', 'modPow',
+                      'modInverse', 'pow', 'sqrt', 'gcd', 'abs', 'negate', 'signum', 'min', 'max', 'bitCount',
+                      'bitLength', 'testBit', 'shiftLeft', 'shiftRight', 'and', 'or', 'xor', 'not', 'isProbablePrime'],
+            staticMethods: ['valueOf'], staticFields: ['ZERO', 'ONE', 'TWO', 'TEN']
+        },
+
+        // Stream pipelines used for sorting, grouping and reductions
+        'Stream': {
+            methods: [...JAVA_STREAM, 'toList', 'mapToInt', 'mapToLong', 'mapToDouble', 'flatMapToInt'],
+            staticMethods: [...JAVA_STREAM_FACTORIES, 'ofNullable']
+        },
+        'IntStream': {
+            methods: [...JAVA_NUMBER_STREAM, 'mapToLong', 'mapToDouble', 'asLongStream', 'asDoubleStream'],
+            staticMethods: [...JAVA_STREAM_FACTORIES, 'range', 'rangeClosed']
+        },
+        'LongStream': {
+            methods: [...JAVA_NUMBER_STREAM, 'mapToInt', 'mapToDouble', 'asDoubleStream'],
+            staticMethods: [...JAVA_STREAM_FACTORIES, 'range', 'rangeClosed']
+        },
+        'DoubleStream': { methods: [...JAVA_NUMBER_STREAM, 'mapToInt', 'mapToLong'], staticMethods: JAVA_STREAM_FACTORIES },
+        'Collectors': {
+            staticMethods: ['toList', 'toSet', 'toMap', 'toCollection', 'joining', 'counting', 'groupingBy',
+                            'mapping', 'partitioningBy', 'summingInt', 'summingLong', 'maxBy', 'minBy']
+        },
+        'Optional': {
+            methods: [...JAVA_OPTIONAL, 'get', 'map', 'flatMap', 'filter'], staticMethods: ['of', 'ofNullable', 'empty']
+        },
+        'OptionalInt': { methods: [...JAVA_OPTIONAL, 'getAsInt'], staticMethods: ['of', 'empty'] },
+        'OptionalLong': { methods: [...JAVA_OPTIONAL, 'getAsLong'], staticMethods: ['of', 'empty'] },
+        'OptionalDouble': { methods: [...JAVA_OPTIONAL, 'getAsDouble'], staticMethods: ['of', 'empty'] },
         'array': {
-            methods: ['length', 'clone'],
+            fields: ['length'],
+            methods: ['clone'],
             signatures: {
                 'clone': { params: [], ret: 'array' }
             },
             hidden: true
         },
         'TreeNode': {
-            methods: ['val', 'left', 'right'],
+            fields: ['val', 'left', 'right'],
             signatures: {}
         },
         'ListNode': {
-            methods: ['val', 'next'],
+            fields: ['val', 'next'],
             signatures: {}
         }
     };
+
+    JAVA_API.StringBuffer = JAVA_API.StringBuilder;
 
     // --- Java Snippets ---
     const JAVA_SNIPPETS = [
@@ -629,7 +782,8 @@
     // --- Java Keywords ---
     const JAVA_KEYWORDS = ['return', 'break', 'continue', 'true', 'false', 'null',
         'if', 'else', 'for', 'while', 'do', 'switch', 'case', 'default',
-        'class', 'public', 'private', 'protected', 'static', 'final', 'abstract',
+        'class', 'interface', 'enum', 'record', 'var', 'instanceof', 'extends', 'implements', 'yield',
+        'public', 'private', 'protected', 'static', 'final', 'abstract',
         'new', 'this', 'super', 'throws', 'try', 'catch', 'finally', 'void',
         'int', 'long', 'double', 'float', 'char', 'boolean', 'byte', 'short'];
 
@@ -978,18 +1132,15 @@
     function normalizeJavaType(rawType) {
         if (!rawType) return '';
         const compact = rawType.replace(/\s+/g, ' ').trim();
-        if (/\[[^\]]*\]|\.\.\./.test(compact)) return 'array';
+        // Only an outer dimension makes this an array. PriorityQueue<int[]> is a heap.
+        if (/\]$|\.\.\.$/.test(compact)) return 'array';
 
         const base = normalizeType(compact);
         const aliases = {
-            'ArrayDeque': 'Deque',
-            'LinkedHashMap': 'Map',
             'ConcurrentHashMap': 'Map',
             'WeakHashMap': 'Map',
-            'LinkedHashSet': 'Set',
             'CopyOnWriteArrayList': 'List',
-            'Vector': 'List',
-            'StringBuffer': 'StringBuilder'
+            'Vector': 'List'
         };
         return aliases[base] || base;
     }
@@ -1157,50 +1308,215 @@
         return varTable;
     }
 
-    function buildJavaVarTable(code, model, position) {
-        const varTable = new Map();
-        // Covers fields, locals, method parameters and enhanced for-loop variables.
-        // The generic body is intentionally permissive so nested types such as
-        // Map<Integer, List<Integer>> are captured as one declaration type.
-        const re = /\b([a-zA-Z_$][\w$]*(?:\s*\.\s*[a-zA-Z_$][\w$]*)*(?:\s*<[^;=(){}]+>)?(?:\s*\[\s*\])*(?:\s*\.\.\.)?)\s+([a-zA-Z_$][\w$]*)\s*(?==|;|,|\)|:)/g;
+    // Track common return types for chained completions and var initializers.
+    function javaTypeArguments(type) {
+        const start = type.indexOf('<');
+        return start < 0 ? [] : splitTopLevel(type.slice(start + 1, type.lastIndexOf('>')), ',');
+    }
 
+    function javaElementType(type) {
+        if (normalizeJavaType(type) === 'array') return type.replace(/(?:\[[^\]]*\]|\.\.\.)\s*$/, '').trim();
+        return javaTypeArguments(type)[0];
+    }
+
+    function javaFactoryType(base, member, args, varTable) {
+        if (base === 'Arrays') {
+            if (member === 'asList') return 'List';
+            const input = varTable.get(args.split(',')[0].trim())?.type;
+            if (member === 'copyOf' || member === 'copyOfRange') return input || 'array';
+            if (member === 'stream') {
+                const element = input && javaElementType(input);
+                return ({ int: 'IntStream', long: 'LongStream', double: 'DoubleStream' })[element]
+                    || javaContainer('Stream', element);
+            }
+        }
+        if (base === 'Collections') {
+            if (member === 'reverseOrder') return 'Comparator';
+            if (member === 'nCopies' || member.endsWith('List')) return 'List';
+            if (member === 'singleton' || member.endsWith('Set')) return 'Set';
+            if (member.endsWith('Map')) return 'Map';
+        }
+        if (base === 'Map' && member === 'entry') return 'Entry';
+        if (base === 'Entry' && member.startsWith('comparing')) return 'Comparator';
+        if (base === 'Comparator' || base === 'String' || base.endsWith('Stream')) return base;
+        if (['of', 'ofNullable', 'ofEntries', 'empty', 'copyOf', 'valueOf'].includes(member)) return base;
+        if (member.startsWith('new')) return member.slice(3);
+    }
+
+    function javaContainer(name, element) {
+        return element ? name + '<' + element + '>' : name;
+    }
+
+    function javaStreamResult(base, member, args, element) {
+        if (['sorted', 'distinct', 'filter', 'limit', 'skip', 'peek', 'takeWhile', 'dropWhile'].includes(member)) {
+            return javaContainer(base, element);
+        }
+        if (member === 'map' || member === 'flatMap') return base;
+        if (member === 'boxed') return { IntStream: 'Stream<Integer>', LongStream: 'Stream<Long>', DoubleStream: 'Stream<Double>' }[base];
+        if (member === 'mapToObj') return 'Stream';
+        if (member === 'mapToInt' || member === 'flatMapToInt') return 'IntStream';
+        if (member === 'mapToLong' || member === 'asLongStream') return 'LongStream';
+        if (member === 'mapToDouble' || member === 'asDoubleStream') return 'DoubleStream';
+        if (member === 'collect' && args.startsWith('Collectors.toSet(')) return javaContainer('Set', element);
+        if (member === 'toList' || (member === 'collect' && args.startsWith('Collectors.toList('))) {
+            return javaContainer('List', element);
+        }
+        if (member === 'average') return 'OptionalDouble';
+        if (['min', 'max', 'findFirst', 'findAny'].includes(member)) {
+            return javaContainer('Optional' + base.replace('Stream', ''), element);
+        }
+    }
+
+    function javaMemberType(receiver, member, args, varTable) {
+        const { type, isStatic } = receiver;
+        const base = normalizeJavaType(type);
+        const api = JAVA_API[base];
+        if (!api) return;
+        if (args === null) {
+            if (isStatic && base === 'System' && api.staticFields.includes(member)) return 'PrintStream';
+            if (isStatic && base === 'BigInteger' && api.staticFields.includes(member)) return base;
+            if (!isStatic && base === 'TreeNode' && (member === 'left' || member === 'right')) return base;
+            if (!isStatic && base === 'ListNode' && member === 'next') return base;
+            return;
+        }
+        const methods = isStatic ? api.staticMethods : api.methods;
+        if (!methods?.includes(member)) return;
+        if (member === 'toString' || member === 'deepToString') return 'String';
+        if (isStatic) return javaFactoryType(base, member, args, varTable);
+
+        const [key, value] = javaTypeArguments(type);
+        if (base.endsWith('Map')) {
+            const entry = key && value ? 'Entry<' + key + ', ' + value + '>' : 'Entry';
+            if (['get', 'getOrDefault', 'compute', 'computeIfAbsent', 'computeIfPresent', 'merge'].includes(member)) return value;
+            if (member === 'entrySet') return javaContainer('Set', entry);
+            if (member === 'keySet') return javaContainer('Set', key);
+            if (member === 'values') return javaContainer('Collection', value);
+            if (member === 'sequencedEntrySet') return javaContainer('SequencedSet', entry);
+            if (member === 'sequencedKeySet') return javaContainer('SequencedSet', key);
+            if (member === 'sequencedValues') return javaContainer('SequencedCollection', value);
+            if (member.endsWith('Entry')) return entry;
+            if (member.endsWith('Key') && member !== 'containsKey') return key;
+        }
+        if (base === 'Entry') return member === 'getKey' ? key : value;
+        if (member === 'iterator' || member === 'descendingIterator') return javaContainer('Iterator', key);
+        if (member === 'listIterator') return javaContainer('ListIterator', key);
+        if (member === 'subList') return javaContainer('List', key);
+        if (member === 'reversed') {
+            if (base === 'ArrayList' || base === 'Stack') return javaContainer('List', key);
+            if (base === 'LinkedHashMap') return type.replace('LinkedHashMap', 'SequencedMap');
+            if (base === 'LinkedHashSet') return javaContainer('SequencedSet', key);
+            return type;
+        }
+        if (member === 'toArray') return 'array';
+        if (base.endsWith('Stream')) return javaStreamResult(base, member, args, key);
+        if (member === 'chars' || member === 'codePoints') return 'IntStream';
+        if (member === 'stream') {
+            if (base === 'BitSet' || base === 'OptionalInt') return 'IntStream';
+            if (base === 'OptionalLong') return 'LongStream';
+            if (base === 'OptionalDouble') return 'DoubleStream';
+            return javaContainer('Stream', key);
+        }
+        if (['next', 'get', 'getFirst', 'getLast', 'peek', 'peekFirst', 'peekLast', 'poll', 'pollFirst',
+             'pollLast', 'pop', 'removeFirst', 'removeLast', 'first', 'last', 'floor', 'ceiling', 'higher', 'lower'].includes(member)) return key;
+        if (member === 'toCharArray') return 'char[]';
+        if (member === 'split') return 'String[]';
+        if (member === 'lines') return 'Stream<String>';
+        if (member === 'substring') return 'String';
+        if (member === 'clone') return type;
+        if (base === 'String' && /^(replace|trim|strip|toLowerCase|toUpperCase|repeat|concat|formatted)/.test(member)) return base;
+        if ((base === 'StringBuilder' || base === 'StringBuffer') && /^(append|insert|delete|replace|reverse|repeat)/.test(member)) return base;
+        if (base === 'Comparator' && member.startsWith('thenComparing')) return base;
+        if (base === 'BigInteger' && !JAVA_NUMBER.includes(member)
+            && !['signum', 'bitCount', 'bitLength', 'testBit', 'isProbablePrime'].includes(member)) return base;
+    }
+
+    // Ignore declarations in comments and delimiters inside string/char arguments.
+    function maskJavaLiterals(code) {
+        return code.replace(/\/\/[^\r\n]*|\/\*[\s\S]*?\*\/|"""[\s\S]*?"""|"(?:\\.|[^"\\\r\n])*"|'(?:\\.|[^'\\\r\n])*'/g,
+            token => token.startsWith('/') ? ' ' : token[0] + token[0]);
+    }
+
+    // Read just the expression ending at the cursor, skipping balanced calls and subscripts.
+    function resolveJavaReceiver(text, varTable, depth = 0) {
+        if (depth > 12) return null;
+        text = text.trimEnd();
+        if (text.endsWith('"')) return { type: 'String' };
+        const close = text.slice(-1);
+        let args = null;
+        if (close === ')' || close === ']') {
+            const open = close === ')' ? '(' : '[';
+            let i = text.length - 1;
+            let level = 1;
+            while (i > 0 && level) {
+                const ch = text[--i];
+                if (ch === close) level++;
+                if (ch === open) level--;
+            }
+            if (level) return null;
+            const left = text.slice(0, i).trimEnd();
+            if (close === ']') {
+                const array = resolveJavaReceiver(left, varTable, depth + 1);
+                if (!array || normalizeJavaType(array.type) !== 'array') return null;
+                return { type: javaElementType(array.type) };
+            }
+            args = text.slice(i + 1, -1).trim();
+            text = left;
+            const constructed = text.match(/\bnew\s+([\w$.]+(?:\s*<[^;(){}]*>)?)$/);
+            if (constructed) return { type: constructed[1] };
+        }
+
+        const match = text.match(/[\w$]+$/);
+        if (!match) return null;
+        const name = match[0];
+        const left = text.slice(0, match.index).trimEnd();
+        if (left.endsWith('.') && !/\b(?:this|java\.(?:lang|util|util\.stream|math))\.$/.test(left)) {
+            const receiver = resolveJavaReceiver(left.slice(0, -1), varTable, depth + 1);
+            if (!receiver) return null;
+            if (receiver.isStatic && JAVA_API[receiver.type]?.nestedTypes?.includes(name)) {
+                return { type: name, isStatic: true };
+            }
+            const type = javaMemberType(receiver, name, args, varTable);
+            return type ? { type } : null;
+        }
+        if (args !== null) return null;
+        if (varTable.has(name)) return varTable.get(name);
+        if (Object.hasOwn(JAVA_API, name)) return { type: name, isStatic: true };
+        return null;
+    }
+
+    function buildJavaVarTable(code) {
+        const varTable = new Map();
+        const addVariable = (name, type) => {
+            if (!type || KEYWORD_BLOCKLIST.has(name)) return;
+            const normalizedType = normalizeJavaType(type);
+            varTable.set(name, { type, normalizedType });
+        };
+        // Lazy generic matching keeps adjacent parameters separate, even with nested types.
+        const re = /\b([a-zA-Z_$][\w$]*(?:\s*\.\s*[a-zA-Z_$][\w$]*)*(?:\s*<[^;=(){}]+?>)?(?:\s*\[\s*\])*(?:\s*\.\.\.)?)\s+([a-zA-Z_$][\w$]*)\s*(?==|;|,|\)|:)/g;
         let m;
         while ((m = re.exec(code)) !== null) {
-            const rawType = m[1].trim();
-            const name = m[2];
-            const normalizedType = normalizeJavaType(rawType);
-            const isPrimitive = /^(?:byte|short|int|long|float|double|boolean|char)$/.test(normalizedType);
-            const isLikelyType = normalizedType === 'array' || isPrimitive || /^[A-Z_$]/.test(normalizedType);
-            if (rawType === 'var' || !isLikelyType || KEYWORD_BLOCKLIST.has(name)) continue;
-            varTable.set(name, {
-                type: rawType,
-                normalizedType: normalizedType
-            });
+            const type = m[1].trim();
+            const base = normalizeJavaType(type);
+            if (base === 'array' || /^(?:byte|short|int|long|float|double|boolean|char)$/.test(base) || /^[A-Z_$]/.test(base)) {
+                addVariable(m[2], type);
+            }
         }
 
-        // Java 10 local variable inference: var name = new ConcreteType(...).
-        const varRe = /\bvar\s+([a-zA-Z_$][\w$]*)\s*=\s*new\s+([a-zA-Z_$][\w$]*(?:\s*\.\s*[a-zA-Z_$][\w$]*)*(?:\s*<[^;(){}]*>)?(?:\s*\[[^\]]*\])*)/g;
-        while ((m = varRe.exec(code)) !== null) {
-            const name = m[1];
-            const rawType = m[2].trim();
-            varTable.set(name, {
-                type: rawType,
-                normalizedType: normalizeJavaType(rawType)
-            });
-        }
-
-        // Also infer constructor assignments when a declaration was not captured.
-        const constructorRe = /\b([a-zA-Z_$][\w$]*)\s*=\s*new\s+([a-zA-Z_$][\w$]*(?:\s*\.\s*[a-zA-Z_$][\w$]*)*(?:\s*<[^;(){}]*>)?(?:\s*\[[^\]]*\])*)/g;
+        // Keep the declared interface for e.g. Queue<Integer> q = new LinkedList<>().
+        const constructorRe = /\b([\w$]+)\s*=\s*new\s+([\w$.]+(?:\s*<[^;(){}]*>)?(?:\s*\[[^\]]*\])*)/g;
         while ((m = constructorRe.exec(code)) !== null) {
-            const variableName = m[1];
-            if (varTable.has(variableName)) continue;
-            const rawType = m[2].trim();
-            varTable.set(variableName, {
-                type: rawType,
-                normalizedType: normalizeJavaType(rawType)
-            });
+            if (!varTable.has(m[1])) addVariable(m[1], m[2].trim());
         }
-
+        const inferred = /\bvar\s+([\w$]+)\s*([=:])\s*([^;{}\n]+)/g;
+        while ((m = inferred.exec(code)) !== null) {
+            const [, name, operator, expression] = m;
+            const forEach = operator === ':';
+            const end = forEach ? expression.lastIndexOf(')') : expression.length;
+            if (end < 0) continue;
+            const receiver = resolveJavaReceiver(expression.slice(0, end), varTable);
+            if (!receiver || receiver.isStatic) continue;
+            addVariable(name, forEach ? javaElementType(receiver.type) : receiver.type);
+        }
         return varTable;
     }
 
@@ -1395,6 +1711,28 @@
             }
         }
 
+        return suggestions;
+    }
+
+    function makeJavaMemberSuggestions(receiver, monaco, range, prefix) {
+        if (!receiver) return [];
+        const type = normalizeJavaType(receiver.type);
+        const api = JAVA_API[type];
+        if (!api) return [];
+        const kinds = monaco.languages.CompletionItemKind;
+        const groups = receiver.isStatic
+            ? [[api.staticMethods, kinds.Method], [api.staticFields, kinds.Constant], [api.nestedTypes, kinds.Class]]
+            : [[api.methods, kinds.Method], [api.fields, kinds.Field]];
+        const suggestions = [];
+        for (const [members, kind] of groups) {
+            for (const name of members || []) {
+                if (!name.startsWith(prefix)) continue;
+                suggestions.push({
+                    label: name, kind, insertText: name, filterText: name, range,
+                    detail: type + '.' + name, sortText: '00_' + name
+                });
+            }
+        }
         return suggestions;
     }
 
@@ -1615,7 +1953,7 @@
         const buildIndex = (model) => {
             try {
                 const code = model.getValue();
-                const varTable = buildJavaVarTable(code, model, { lineNumber: 99999, column: 1 });
+                const varTable = buildJavaVarTable(maskJavaLiterals(code));
                 const funcSet = new Set();
                 const funcRe = /\b([a-zA-Z_]\w*)\s*\(/g;
                 let m;
@@ -1666,23 +2004,19 @@
                         endLineNumber: position.lineNumber, endColumn: position.column
                     });
 
-                    const memberMatch = textUntil.trim().match(/([a-zA-Z_]\w*)\.\s*([a-zA-Z_]\w*)?$/);
+                    const memberMatch = textUntil.match(/\.\s*([\w$]*)$/);
                     if (memberMatch) {
                         ({ varTable } = getIndex(model, true));
-                        const varName = memberMatch[1];
-                        const memberPrefix = memberMatch[2] || '';
-                        const varInfo = varTable.get(varName);
-                        if (varInfo) {
-                            const api = JAVA_API[varInfo.normalizedType];
-                            if (api && api.methods) {
-                                return { suggestions: makeMemberSuggestions(varInfo.normalizedType, api, monaco, range, memberPrefix) };
-                            }
+                        let expression = textUntil.slice(0, memberMatch.index);
+                        // Read earlier lines only for a continuation of a chain.
+                        if (position.lineNumber > 1 && /^\s*(?:\.|$)/.test(expression)) {
+                            expression = model.getValueInRange({
+                                startLineNumber: Math.max(1, position.lineNumber - 8), startColumn: 1,
+                                endLineNumber: position.lineNumber, endColumn: memberMatch.index + 1
+                            });
                         }
-                        const knownType = JAVA_API[varName];
-                        if (knownType) {
-                            return { suggestions: makeMemberSuggestions(varName, knownType, monaco, range, memberPrefix) };
-                        }
-                        return { suggestions: [] };
+                        const receiver = resolveJavaReceiver(maskJavaLiterals(expression), varTable);
+                        return { suggestions: makeJavaMemberSuggestions(receiver, monaco, range, memberMatch[1]) };
                     }
 
                     // Global suggestions
@@ -1899,7 +2233,11 @@
                         // Check API dictionaries for this word
                         const api = apis[lang];
                         if (api && api[word.word]) {
-                            const methods = api[word.word].methods || [];
+                            const info = api[word.word];
+                            const methods = lang === 'java'
+                                ? [...new Set([...(info.staticFields || []), ...(info.nestedTypes || []),
+                                    ...(info.staticMethods || []), ...(info.fields || []), ...(info.methods || [])])]
+                                : info.methods || [];
                             const methodList = methods.slice(0, 15)
                                 .map(method => `- \`${method}\``)
                                 .join('\n');
@@ -2206,7 +2544,7 @@
                 console.warn('[LeetFill] Failed to register punctuation diagnostics:', e.message);
             }
 
-            console.log('%c[LeetFill] v1.0.6 %cC++ | Java | Python — method completion, snippets, headers, signatures, punctuation diagnostics loaded.',
+            console.log('%c[LeetFill] v1.0.7 %cC++ | Java 21 | Python — method completion, snippets, headers, signatures, punctuation diagnostics loaded.',
                 'background:#1a1a2e;color:#e94560;padding:2px 6px;font-weight:bold',
                 'color:#aaa');
         } catch (e) {

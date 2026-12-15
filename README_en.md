@@ -23,7 +23,21 @@ Supports both **leetcode.com** and **leetcode.cn**.
 
 The editor underlines Chinese punctuation and full-width symbols such as `，`, `；`, `（`, `）`, and full-width spaces in red. Hover to see the suggested half-width replacement. The underline disappears after you fix the character. Comments and strings are skipped.
 
-Python recognizes LeetCode parameter annotations such as `List[int]`, `list[int]`, `Dict`, `Set`, `Tuple`, and `Optional[TreeNode]`. It also infers common assignments including `[]`, `{}`, set literals, and `deque()`. Java supports arrays, nested generics, and `var x = new Type()`.
+Python recognizes LeetCode parameter annotations such as `List[int]`, `list[int]`, `Dict`, `Set`, `Tuple`, and `Optional[TreeNode]`. It also infers common assignments including `[]`, `{}`, set literals, and `deque()`.
+
+### Java 21 completions
+
+Type a class name followed by a dot (e.g. `Arrays.`) for static methods and constants. Type a variable name followed by a dot for instance members. LeetFill recognizes arrays, nested generics, common `var` initializers and some chained calls.
+
+| Input | Example suggestions |
+|---|---|
+| `nums.` after `List<Integer> nums;` | `getFirst`, `getLast`, `removeLast`, `reversed` |
+| `pq.` after `PriorityQueue<int[]> pq;` | `offer`, `peek`, `poll` |
+| `Arrays.` | `sort`, `binarySearch`, `fill`, `copyOfRange` |
+| `Integer.` | `MAX_VALUE`, `bitCount`, `numberOfTrailingZeros` |
+| `Arrays.stream(nums).` for an `int[]` | `sum`, `max`, `boxed` |
+
+Suggestions come from a built-in selection of Java 21 APIs. LeetFill does not check compilation and may miss types in complex expressions.
 
 ### Install
 
@@ -46,4 +60,4 @@ Open any LeetCode problem page, type `.` or `->` to see suggestions.
 
 ---
 
-<p align="center">v1.0.6 · MIT License · <a href="https://github.com/Relilah-Wareen/LeetFill">GitHub</a></p>
+<p align="center">v1.0.7 · MIT License · <a href="https://github.com/Relilah-Wareen/LeetFill">GitHub</a></p>
