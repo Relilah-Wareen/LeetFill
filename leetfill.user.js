@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         LeetFill
 // @namespace    https://github.com/Relilah-Wareen/LeetFill
-// @version      1.0.8
+// @version      1.0.9
 // @description  Context-aware code completion for LeetCode's Monaco editor. Supports C++, Java 21, Python — container methods, algorithm snippets (for/while/dfs/bfs), variable type tracking, #include headers, function signature hints, and Chinese punctuation errors.
 // @author       Relilah-Wareen
 // @license      MIT
@@ -2377,6 +2377,124 @@
         initModel();
     }
 
+    // Preferred concrete implementations for common LeetCode declarations.
+    const JAVA_IMPLEMENTATIONS = {
+        List: ['ArrayList', 'LinkedList', 'Stack'],
+        Collection: ['ArrayList', 'HashSet', 'ArrayDeque', 'LinkedList', 'PriorityQueue', 'TreeSet', 'LinkedHashSet', 'Stack'],
+        SequencedCollection: ['ArrayList', 'ArrayDeque', 'LinkedList', 'LinkedHashSet', 'TreeSet', 'Stack'],
+        Queue: ['ArrayDeque', 'LinkedList', 'PriorityQueue'],
+        Deque: ['ArrayDeque', 'LinkedList'],
+        Set: ['HashSet', 'LinkedHashSet', 'TreeSet'],
+        HashSet: ['HashSet', 'LinkedHashSet'],
+        SequencedSet: ['LinkedHashSet', 'TreeSet'],
+        SortedSet: ['TreeSet'],
+        NavigableSet: ['TreeSet'],
+        Map: ['HashMap', 'LinkedHashMap', 'TreeMap'],
+        HashMap: ['HashMap', 'LinkedHashMap'],
+        SequencedMap: ['LinkedHashMap', 'TreeMap'],
+        SortedMap: ['TreeMap'],
+        NavigableMap: ['TreeMap'],
+        CharSequence: ['StringBuilder', 'String', 'StringBuffer']
+    };
+    JAVA_IMPLEMENTATIONS.Iterable = JAVA_IMPLEMENTATIONS.Collection;
+    const JAVA_CONCRETE_TYPES = [
+        ...Object.keys(JAVA_API).filter(name => JAVA_API[name].constructors), 'TreeNode', 'ListNode'
+    ];
+
+    // Discard completed blocks and later declarations when ranking local variables.
+    function javaExpressionContext(prefix, index) {
+        const method = [...javaMethodDeclarations(prefix)].at(-1);
+        const scopes = [''];
+        for (const part of prefix.slice(method?.start || 0).match(/[^{}]+|[{}]/g) || []) {
+            if (part === '{') scopes.push('');
+            else if (part === '}' && scopes.length > 1) scopes.pop();
+            else scopes[scopes.length - 1] += part;
+        }
+        const local = buildJavaVarTable(scopes.join('\n'));
+        if (/\breturn\s*$/.test(prefix)) return { expected: method?.ret, local };
+        const assignment = /([\w$]+)((?:\s*\[[^\]]+\])*)\s*=\s*$/.exec(prefix);
+        if (assignment) {
+            const [, name, subscripts] = assignment;
+            if (/\bvar\s+[\w$]+\s*=\s*$/.test(prefix)) return {};
+            let expected = (local.get(name) || index.varTable.get(name))?.type;
+            for (const ch of subscripts) {
+                if (ch === '[' && expected) expected = javaElementType(expected);
+            }
+            local.delete(name);
+            return { expected, local };
+        }
+
+        const call = javaCallAtCursor(prefix);
+        if (!call) return {};
+        const vars = new Map([...index.varTable, ...local]);
+        const signatures = javaCallSignatures(call, { ...index, varTable: vars });
+        const arg = call.args.length - 1;
+        const lambda = call.args[arg].endsWith('->');
+        for (const { params } of signatures) {
+            const param = params[Math.min(arg, params.length - 1)];
+            if (!param) continue;
+            let type = param.replace(/\s+[\w$]+$/, '').replace(/\.\.\.$/, '');
+            if (lambda) {
+                // e.g. map.computeIfAbsent(key, k -> new ArrayList<>())
+                type = javaTypeArguments(type).at(-1)?.replace(/^\?\s+extends\s+/, '');
+            }
+            if (type && !/^(?:Object|[A-Z])$/.test(type)) return { expected: type, local };
+        }
+        return {};
+    }
+
+    function javaMatchesExpectedType(type, expected) {
+        const compact = t => t.replace(/\bjava\.(?:lang|util)\.|\s+/g, '');
+        const actual = compact(type);
+        const target = compact(expected);
+        if (actual === target || JAVA_BOXED_TYPES[actual] === target || JAVA_BOXED_TYPES[target] === actual) return true;
+        if (actual.endsWith(']') || target.endsWith(']')) return false;
+        const base = normalizeType(type);
+        if (!JAVA_IMPLEMENTATIONS[normalizeType(expected)]?.includes(base)) return false;
+        // Matching container classes alone cannot make List<String> a List<Integer>.
+        return !target.includes('<') || actual.slice(base.length) === target.slice(target.indexOf('<'));
+    }
+
+    function javaConstructorSuggestions(expected, prefix, model, position, monaco, range) {
+        const base = normalizeType(expected);
+        const array = expected && normalizeJavaType(expected) === 'array';
+        const implementations = JAVA_IMPLEMENTATIONS[base];
+        const known = array || !!implementations || JAVA_CONCRETE_TYPES.includes(base);
+        const candidates = array ? [base] : implementations || (known ? [base] : JAVA_CONCRETE_TYPES);
+        const word = model.getWordAtPosition?.(position);
+        if (word && word.startColumn === range.startColumn) range.endColumn = word.endColumn;
+        const suffix = model.getLineContent?.(position.lineNumber).slice(range.endColumn - 1).trimStart() || '';
+        const generic = !array && expected?.includes('<');
+        const suggestions = [];
+        for (const name of candidates) {
+            if (!name.toLowerCase().startsWith(prefix.toLowerCase())) continue;
+            let insertText = name;
+            if (known && !suffix.startsWith('<') && !suffix.startsWith('[')) {
+                if (array) {
+                    const brackets = expected.slice(expected.lastIndexOf('>') + 1);
+                    const dimensions = brackets.match(/\[/g)?.length || 1;
+                    insertText += '[$0]' + '[]'.repeat(dimensions - 1);
+                } else {
+                    if (generic) insertText += '<>';
+                    if (!suffix.startsWith('(')) insertText += '($0)';
+                }
+            }
+            const item = {
+                label: name, filterText: name, insertText, range,
+                kind: monaco.languages.CompletionItemKind.Constructor,
+                detail: known ? 'new ' + insertText.replace('$0', '') + ' → ' + expected : 'new ' + name,
+                sortText: String(suggestions.length).padStart(3, '0'),
+                preselect: !!known && suggestions.length === 0
+            };
+            if (insertText.includes('$0')) {
+                item.insertTextRules = monaco.languages.CompletionItemInsertTextRule.InsertAsSnippet;
+                if (!array) item.command = { id: 'editor.action.triggerParameterHints', title: 'Show parameter hints' };
+            }
+            suggestions.push(item);
+        }
+        return suggestions;
+    }
+
     function registerJavaCompletion(monaco) {
         const indexByModel = new WeakMap();
 
@@ -2424,8 +2542,8 @@
         };
 
         const completionProvider = {
-            triggerCharacters: ['.', ...IDENTIFIER_TRIGGER_CHARACTERS],
-            provideCompletionItems: (model, position) => {
+            triggerCharacters: ['.', ' ', ...IDENTIFIER_TRIGGER_CHARACTERS],
+            provideCompletionItems: (model, position, context) => {
                 try {
                     let { varTable, funcSet } = getIndex(model);
                     const word = model.getWordUntilPosition(position);
@@ -2435,6 +2553,38 @@
                         startLineNumber: position.lineNumber, startColumn: 1,
                         endLineNumber: position.lineNumber, endColumn: position.column
                     });
+
+                    const ctorPattern = /\bnew\s+(?:java\.(?:util|lang|math)\.)?([\w$]*)$/;
+                    const valuePattern = /(?:\breturn\s+|[\w$\]]\s*=|[(,]|->)\s*([\w$]*)$/;
+                    const preferred = [];
+                    if (/\bnew\s/.test(textUntil) || valuePattern.test(textUntil) || /^\s*[\w$]*$/.test(textUntil)) {
+                        const prefix = maskJavaLiterals(model.getValueInRange({
+                            startLineNumber: 1, startColumn: 1,
+                            endLineNumber: position.lineNumber, endColumn: position.column
+                        }));
+                        const ctor = prefix.match(ctorPattern);
+                        if (ctor) {
+                            const { expected } = javaExpressionContext(prefix.slice(0, ctor.index), getIndex(model, true));
+                            const suggestions = javaConstructorSuggestions(expected, ctor[1], model, position, monaco, range);
+                            return { suggestions };
+                        }
+                        const value = prefix.match(valuePattern);
+                        if (value) {
+                            const typed = value[1];
+                            const before = prefix.slice(0, prefix.length - typed.length);
+                            const { expected, local } = javaExpressionContext(before, getIndex(model, true));
+                            if (expected) {
+                                for (const item of makeVariableSuggestions(local, monaco, range)) {
+                                    if (item.label.startsWith(typed) && javaMatchesExpectedType(item.detail, expected)) {
+                                        item.sortText = '00_0_' + item.label;
+                                        item.preselect = true;
+                                        preferred.push(item);
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    if (context?.triggerCharacter === ' ') return { suggestions: preferred };
 
                     const memberMatch = textUntil.match(/\.\s*([\w$]*)$/);
                     if (memberMatch) {
@@ -2452,8 +2602,8 @@
                     }
 
                     // Global suggestions
-                    const suggestions = [];
-                    const seen = new Set();
+                    const suggestions = preferred;
+                    const seen = new Set(preferred.map(item => item.label));
 
                     for (const kw of JAVA_KEYWORDS) {
                         if (!seen.has(kw)) {
@@ -2761,15 +2911,21 @@
         });
     }
 
+    function* javaMethodDeclarations(code) {
+        const declarations = /\b([\w$.]+(?:\s*<[^;{}()=]+>)?(?:\s*\[\s*\])*)\s+([\w$]+)\s*\(([^(){};]*)\)\s*(?:throws\s+[\w$.,\s]+)?\{/g;
+        for (const match of code.matchAll(declarations)) {
+            if (/^(?:new|return|else|public|private|protected)$/.test(match[1])) continue;
+            yield { start: match.index, ret: match[1], name: match[2], parameters: match[3] };
+        }
+    }
+
     // Include helper methods declared elsewhere in Solution, even below the cursor.
     function javaLocalOverloads(code, name) {
         const results = [];
-        const declarations = /\b([\w$.]+(?:\s*<[^;{}()=]+>)?(?:\s*\[\s*\])*)\s+([\w$]+)\s*\(([^(){};]*)\)\s*(?:throws\s+[\w$.,\s]+)?\{/g;
-        let match;
-        while ((match = declarations.exec(code))) {
-            if (match[2] !== name || /^(?:new|return|else|public|private|protected)$/.test(match[1])) continue;
-            const params = javaParameters(match[3]).map(p => p.replace(/\s+/g, ' '));
-            results.push({ ret: match[1], params });
+        for (const method of javaMethodDeclarations(code)) {
+            if (method.name !== name) continue;
+            const params = javaParameters(method.parameters).map(p => p.replace(/\s+/g, ' '));
+            results.push({ ret: method.ret, params });
         }
         return results;
     }
@@ -2815,7 +2971,7 @@
         return ranked.sort((a, b) => b.score - a.score).map(entry => entry.signature);
     }
 
-    function javaSignatureHelp(call, index) {
+    function javaCallSignatures(call, index) {
         const { varTable, maskedCode } = index;
         const { target, name, args, constructorType } = call;
         let label = name;
@@ -2825,7 +2981,7 @@
             overloads = javaOverloads({ type: constructorType }, null, true);
         } else if (target && !/\bthis$/.test(target)) {
             const receiver = resolveJavaReceiver(target, varTable);
-            if (!receiver) return null;
+            if (!receiver) return [];
             const base = normalizeJavaType(receiver.type);
             label = (base === 'Entry' ? 'Map.Entry' : base) + '.' + name;
             overloads = javaOverloads(receiver, name);
@@ -2833,10 +2989,14 @@
             overloads = javaLocalOverloads(maskedCode, name);
         }
 
-        const signatures = rankJavaOverloads(overloads, args, varTable).map(({ ret, params }) => ({
+        return rankJavaOverloads(overloads, args, varTable).map(sig => ({ ...sig, label }));
+    }
+
+    function javaSignatureHelp(call, index) {
+        const signatures = javaCallSignatures(call, index).map(({ label, ret, params }) => ({
             label: label + '(' + params.join(', ') + ')' + (ret ? ' → ' + ret : ''),
             parameters: params.map(param => ({ label: param })),
-            activeParameter: Math.max(0, Math.min(args.length - 1, params.length - 1))
+            activeParameter: Math.max(0, Math.min(call.args.length - 1, params.length - 1))
         }));
         if (!signatures.length) return null;
         return {
@@ -3137,7 +3297,7 @@
                 console.warn('[LeetFill] Failed to register punctuation diagnostics:', e.message);
             }
 
-            console.log('%c[LeetFill] v1.0.8 %cC++ | Java 21 | Python — method completion, snippets, headers, signatures, punctuation diagnostics loaded.',
+            console.log('%c[LeetFill] v1.0.9 %cC++ | Java 21 | Python — method completion, snippets, headers, signatures, punctuation diagnostics loaded.',
                 'background:#1a1a2e;color:#e94560;padding:2px 6px;font-weight:bold',
                 'color:#aaa');
         } catch (e) {
