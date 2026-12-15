@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         LeetFill
 // @namespace    https://github.com/Relilah-Wareen/LeetFill
-// @version      1.0.5
-// @description  Context-aware code completion for LeetCode's Monaco editor. Supports C++, Java, Python — container methods, algorithm snippets (for/while/dfs/bfs), variable type tracking, #include headers, and function signature hints.
+// @version      1.0.6
+// @description  Context-aware code completion for LeetCode's Monaco editor. Supports C++, Java, Python — container methods, algorithm snippets (for/while/dfs/bfs), variable type tracking, #include headers, function signature hints, and Chinese punctuation errors.
 // @author       Relilah-Wareen
 // @license      MIT
 // @match        https://leetcode.com/problems/*
@@ -2052,7 +2052,103 @@
     }
 
     // ============================================================
-    //  SECTION 9: Bootstrap & Initialization
+    //  SECTION 9: Chinese Punctuation Diagnostics
+    // ============================================================
+
+    // Full-width ASCII punctuation has a direct NFKC equivalent.
+    const FULLWIDTH_PUNCTUATION = /[\uFF01-\uFF0F\uFF1A-\uFF20\uFF3B-\uFF40\uFF5B-\uFF5E]/;
+    const CHINESE_PUNCTUATION = {
+        '。': '.', '、': ',', '‘': "'", '’': "'", '“': '"', '”': '"',
+        '【': '[', '】': ']', '〔': '[', '〕': ']', '《': '<', '》': '>', '〈': '<', '〉': '>',
+        '「': '"', '」': '"', '『': '"', '』': '"', '—': '-', '…': '...', '·': '`', '￥': '$',
+        '\u3000': ' '
+    };
+
+    function getPunctuationMarkers(monaco, model) {
+        const code = model.getValue();
+        if (!/[^\x00-\x7F]/.test(code)) return [];
+
+        const python = isModelLanguage(model, LANGUAGE_IDS.python);
+        const cpp = isModelLanguage(model, LANGUAGE_IDS.cpp);
+        const markers = [];
+        let quote = '';
+        for (let i = 0; i < code.length; i++) {
+            const ch = code[i];
+            if (quote) {
+                if (ch === '\\') {
+                    i += code.startsWith('\r\n', i + 1) ? 2 : 1;
+                } else if (code.startsWith(quote, i)) {
+                    i += quote.length - 1;
+                    quote = '';
+                } else if (ch === '\n' && quote.length === 1) {
+                    quote = ''; // Recover from an unfinished string on the previous line.
+                }
+                continue;
+            }
+            if (python ? ch === '#' : code.startsWith('//', i)) {
+                i = code.indexOf('\n', i);
+                if (i === -1) break;
+                continue;
+            }
+            if (!python && code.startsWith('/*', i)) {
+                const end = code.indexOf('*/', i + 2);
+                if (end === -1) break;
+                i = end + 1;
+                continue;
+            }
+            if (cpp && code.startsWith('R"', i)) {
+                const raw = /^R"([^\s()\\]{0,16})\(/.exec(code.slice(i, i + 19));
+                if (raw) {
+                    const delimiter = ')' + raw[1] + '"';
+                    const end = code.indexOf(delimiter, i + raw[0].length);
+                    if (end === -1) break;
+                    i = end + delimiter.length - 1;
+                    continue;
+                }
+            }
+            if (ch === '"' || ch === "'") {
+                // C++ permits digit separators such as 1'000.
+                if (cpp && ch === "'" && /\d/.test(code[i - 1]) && /\d/.test(code[i + 1])) continue;
+                const triple = !cpp && (python || ch === '"') && code.startsWith(ch.repeat(3), i);
+                quote = triple ? ch.repeat(3) : ch;
+                i += quote.length - 1;
+                continue;
+            }
+
+            const replacement = FULLWIDTH_PUNCTUATION.test(ch) ? ch.normalize('NFKC') : CHINESE_PUNCTUATION[ch];
+            if (!replacement) continue;
+            const { lineNumber, column } = model.getPositionAt(i);
+            markers.push({
+                severity: monaco.MarkerSeverity.Error,
+                source: 'LeetFill',
+                message: ch === '\u3000' ? '请将全角空格改为半角空格。' : `中文标点「${ch}」应改为半角符号「${replacement}」。`,
+                startLineNumber: lineNumber,
+                endLineNumber: lineNumber,
+                startColumn: column,
+                endColumn: column + 1
+            });
+        }
+        return markers;
+    }
+
+    function registerPunctuationDiagnostics(monaco) {
+        const languages = new Set(Object.values(LANGUAGE_IDS).flat());
+        const watchModel = (model) => {
+            const update = () => {
+                if (model.isDisposed()) return;
+                const markers = languages.has(model.getLanguageId()) ? getPunctuationMarkers(monaco, model) : [];
+                monaco.editor.setModelMarkers(model, 'leetfill-punctuation', markers);
+            };
+            model.onDidChangeContent(debounce(update, 150));
+            model.onDidChangeLanguage(update);
+            update();
+        };
+        monaco.editor.onDidCreateModel(watchModel);
+        monaco.editor.getModels().forEach(watchModel);
+    }
+
+    // ============================================================
+    //  SECTION 10: Bootstrap & Initialization
     // ============================================================
 
     async function init() {
@@ -2106,7 +2202,11 @@
                 console.warn('[LeetFill] Failed to register signature providers:', e.message);
             }
 
-            console.log('%c[LeetFill] v1.0.5 %cC++ | Java | Python — method completion, snippets, headers, signatures loaded.',
+            try { registerPunctuationDiagnostics(monaco); } catch (e) {
+                console.warn('[LeetFill] Failed to register punctuation diagnostics:', e.message);
+            }
+
+            console.log('%c[LeetFill] v1.0.6 %cC++ | Java | Python — method completion, snippets, headers, signatures, punctuation diagnostics loaded.',
                 'background:#1a1a2e;color:#e94560;padding:2px 6px;font-weight:bold',
                 'color:#aaa');
         } catch (e) {

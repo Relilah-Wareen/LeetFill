@@ -17,8 +17,11 @@
 | 变量类型追踪（输入 `nums.` 自动识别 `vector` 方法） | ✔ | ✔ | ✔ |
 | 函数签名提示（括号内显示参数类型） | ✔ | — | ✔ |
 | 鼠标悬停查看类型方法 | ✔ | ✔ | ✔ |
+| 中文标点和全角符号错误提示 | ✔ | ✔ | ✔ |
 
 同时支持 **leetcode.com**（英文站）和 **leetcode.cn**（中文站）。
+
+代码中的中文标点和全角符号（如 `，`、`；`、`（`、`）` 和全角空格）会显示红色波浪线。悬停可查看建议的半角写法，修正后提示自动消失。检查会跳过注释和字符串。
 
 Python 会自动识别 LeetCode 函数参数中的 `List[int]`、`list[int]`、`Dict`、`Set`、`Tuple`、`Optional[TreeNode]` 等类型注解，也会从 `[]`、`{}`、集合字面量和 `deque()` 等常见赋值中推断类型。Java 支持数组、嵌套泛型以及 `var x = new Type()`。
 
@@ -43,4 +46,4 @@ Python 会自动识别 LeetCode 函数参数中的 `List[int]`、`list[int]`、`
 
 ---
 
-<p align="center">v1.0.5 · MIT 协议 · <a href="https://github.com/Relilah-Wareen/LeetFill">GitHub</a></p>
+<p align="center">v1.0.6 · MIT 协议 · <a href="https://github.com/Relilah-Wareen/LeetFill">GitHub</a></p>
