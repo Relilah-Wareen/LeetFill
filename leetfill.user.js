@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         LeetFill
 // @namespace    https://github.com/Relilah-Wareen/LeetFill
-// @version      1.0.9
+// @version      1.0.10
 // @description  Context-aware code completion for LeetCode's Monaco editor. Supports C++, Java 21, Python — container methods, algorithm snippets (for/while/dfs/bfs), variable type tracking, #include headers, function signature hints, and Chinese punctuation errors.
 // @author       Relilah-Wareen
 // @license      MIT
@@ -2556,8 +2556,11 @@
 
                     const ctorPattern = /\bnew\s+(?:java\.(?:util|lang|math)\.)?([\w$]*)$/;
                     const valuePattern = /(?:\breturn\s+|[\w$\]]\s*=|[(,]|->)\s*([\w$]*)$/;
+                    const memberMatch = textUntil.match(/\.\s*([\w$]*)$/);
+                    const globalWord = memberMatch ? '' : word.word;
                     const preferred = [];
-                    if (/\bnew\s/.test(textUntil) || valuePattern.test(textUntil) || /^\s*[\w$]*$/.test(textUntil)) {
+                    let usedNames;
+                    if (globalWord || /\bnew\s/.test(textUntil) || valuePattern.test(textUntil) || /^\s*$/.test(textUntil)) {
                         const prefix = maskJavaLiterals(model.getValueInRange({
                             startLineNumber: 1, startColumn: 1,
                             endLineNumber: position.lineNumber, endColumn: position.column
@@ -2583,10 +2586,13 @@
                                 }
                             }
                         }
+                        if (globalWord) {
+                            // Count only complete identifiers before the word being edited.
+                            usedNames = new Set(prefix.slice(0, -globalWord.length).match(/[\w$]+/g));
+                        }
                     }
                     if (context?.triggerCharacter === ' ') return { suggestions: preferred };
 
-                    const memberMatch = textUntil.match(/\.\s*([\w$]*)$/);
                     if (memberMatch) {
                         ({ varTable } = getIndex(model, true));
                         let expression = textUntil.slice(0, memberMatch.index);
@@ -2604,6 +2610,15 @@
                     // Global suggestions
                     const suggestions = preferred;
                     const seen = new Set(preferred.map(item => item.label));
+                    const addSymbol = item => {
+                        if (seen.has(item.label)) return;
+                        if (usedNames?.has(item.label) && item.label.startsWith(globalWord)) {
+                            // Keep expected-type matches (00_0_) ahead of previously used names.
+                            item.sortText = '00_1_' + item.sortText;
+                        }
+                        suggestions.push(item);
+                        seen.add(item.label);
+                    };
 
                     for (const kw of JAVA_KEYWORDS) {
                         if (!seen.has(kw)) {
@@ -2612,19 +2627,16 @@
                         }
                     }
                     for (const fn of funcSet) {
-                        if (!seen.has(fn)) {
-                            suggestions.push({ label: fn, kind: monaco.languages.CompletionItemKind.Function, insertText: fn, sortText: '05_' + fn, range: range });
-                            seen.add(fn);
-                        }
+                        addSymbol({ label: fn, kind: monaco.languages.CompletionItemKind.Function, insertText: fn, sortText: '05_' + fn, range });
                     }
                     for (const s of makeVariableSuggestions(varTable, monaco, range)) {
-                        if (!seen.has(s.label)) { suggestions.push(s); seen.add(s.label); }
+                        addSymbol(s);
                     }
                     for (const s of makeSnippetSuggestions(JAVA_SNIPPETS, monaco, range)) {
                         if (!seen.has(s.label)) { suggestions.push(s); seen.add(s.label); }
                     }
                     for (const s of makeTypeSuggestions(JAVA_API, monaco, range)) {
-                        if (!seen.has(s.label)) { suggestions.push(s); seen.add(s.label); }
+                        addSymbol(s);
                     }
 
                     return { suggestions };
@@ -3297,7 +3309,7 @@
                 console.warn('[LeetFill] Failed to register punctuation diagnostics:', e.message);
             }
 
-            console.log('%c[LeetFill] v1.0.9 %cC++ | Java 21 | Python — method completion, snippets, headers, signatures, punctuation diagnostics loaded.',
+            console.log('%c[LeetFill] v1.0.10 %cC++ | Java 21 | Python — method completion, snippets, headers, signatures, punctuation diagnostics loaded.',
                 'background:#1a1a2e;color:#e94560;padding:2px 6px;font-weight:bold',
                 'color:#aaa');
         } catch (e) {

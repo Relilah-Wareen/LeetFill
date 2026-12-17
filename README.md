@@ -27,6 +27,8 @@ Python 会自动识别 LeetCode 函数参数中的 `List[int]`、`list[int]`、`
 
 ### Java 21 常用补全
 
+输入相同前缀时，补全列表会优先显示光标前用过的类型名、变量名和方法名。例如，写过 `List<Integer> path;` 后输入 `L`，`List` 会排在尚未用过的 `LinkedHashMap` 前面。注释和字符串中的名称不计入排序。
+
 输入 `new` 后，脚本会根据赋值目标、方法返回值或当前参数的类型推荐构造器。比如输入 `List<Integer> ans = new Arr` 时会推荐 `ArrayList`，按 Tab 后补成 `new ArrayList<>()`，光标停在括号内。如果声明的是 `Deque<Integer>`，同样的 `Arr` 会推荐 `ArrayDeque`。
 
 在赋值、传参和 `return` 时，类型匹配的局部变量和方法参数会优先显示。判断在浏览器本地完成。
@@ -66,4 +68,4 @@ Python 会自动识别 LeetCode 函数参数中的 `List[int]`、`list[int]`、`
 
 ---
 
-<p align="center">v1.0.9 · MIT 协议 · <a href="https://github.com/Relilah-Wareen/LeetFill">GitHub</a></p>
+<p align="center">v1.0.10 · MIT 协议 · <a href="https://github.com/Relilah-Wareen/LeetFill">GitHub</a></p>

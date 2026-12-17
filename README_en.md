@@ -27,6 +27,8 @@ Python recognizes LeetCode parameter annotations such as `List[int]`, `list[int]
 
 ### Java 21 completions
 
+Among suggestions with the same prefix, LeetFill favors types, variables and methods used before the cursor. For example, after `List<Integer> path;`, typing `L` puts `List` ahead of an unused `LinkedHashMap`. Names in comments and strings don't count.
+
 After `new`, LeetFill suggests constructors based on the assignment target, method return type or current argument. For example, type `List<Integer> ans = new Arr` and press Tab to complete `new ArrayList<>()` with the cursor inside the parentheses. For a `Deque<Integer>`, the same `Arr` prefix suggests `ArrayDeque`.
 
 In assignments, arguments and `return` statements, local variables and parameters with matching types appear first. All suggestions are computed locally in the browser.
@@ -66,4 +68,4 @@ Open any LeetCode problem page, type `.` or `->` to see suggestions.
 
 ---
 
-<p align="center">v1.0.9 · MIT License · <a href="https://github.com/Relilah-Wareen/LeetFill">GitHub</a></p>
+<p align="center">v1.0.10 · MIT License · <a href="https://github.com/Relilah-Wareen/LeetFill">GitHub</a></p>
