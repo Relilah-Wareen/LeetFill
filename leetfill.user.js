@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         LeetFill
 // @namespace    https://github.com/Relilah-Wareen/LeetFill
-// @version      1.0.5
-// @description  Context-aware code completion for LeetCode's Monaco editor. Supports C++, Java, Python — container methods, algorithm snippets (for/while/dfs/bfs), variable type tracking, #include headers, and function signature hints.
+// @version      1.0.10
+// @description  Context-aware code completion for LeetCode's Monaco editor. Supports C++, Java 21, Python — container methods, algorithm snippets (for/while/dfs/bfs), variable type tracking, #include headers, function signature hints, and Chinese punctuation errors.
 // @author       Relilah-Wareen
 // @license      MIT
 // @match        https://leetcode.com/problems/*
@@ -18,8 +18,8 @@
 
     // ============================================================
     //  SECTION 1: API Dictionaries
-    //  Each entry: { label, methods: [...], signatures: {...} }
-    //  signatures: methodName -> { params: [...], return: '...' }
+    //  C++ and Python use separate method lists and signatures.
+    //  Java uses method names as keys in the signature table.
     // ============================================================
 
     // --- C++ STL Member Methods ---
@@ -331,241 +331,888 @@
         { label: 'regex',        detail: 'Regular expression matching' },
     ];
 
-    // --- Java Collections Methods ---
+    // Java 21. Each member maps to a return type and parameter list, or an array of overloads.
+    // Completion names and signature hints share this table.
+    const JAVA_COLLECTION = {
+        add: 'boolean(E element)', remove: 'boolean(Object obj)', size: 'int()', isEmpty: 'boolean()',
+        clear: 'void()', contains: 'boolean(Object obj)',
+        toArray: ['T[](T[] a)', 'T[](IntFunction<T[]> generator)', 'Object[]()'], iterator: 'Iterator<E>()',
+        addAll: 'boolean(Collection<? extends E> c)', removeAll: 'boolean(Collection<?> c)',
+        removeIf: 'boolean(Predicate<? super E> filter)', retainAll: 'boolean(Collection<?> c)',
+        containsAll: 'boolean(Collection<?> c)', forEach: 'void(Consumer<? super E> action)',
+        stream: 'Stream<E>()', parallelStream: 'Stream<E>()'
+    };
+    const JAVA_ENDS = {
+        getFirst: 'E()', getLast: 'E()', removeFirst: 'E()', removeLast: 'E()'
+    };
+    const JAVA_SEQUENCED = {
+        ...JAVA_ENDS, addFirst: 'void(E element)', addLast: 'void(E element)'
+    };
+    const JAVA_LIST = {
+        ...JAVA_COLLECTION, ...JAVA_SEQUENCED, add: ['boolean(E element)', 'void(int index, E element)'],
+        remove: ['E(int index)', 'boolean(Object obj)'],
+        addAll: ['boolean(int index, Collection<? extends E> c)', 'boolean(Collection<? extends E> c)'],
+        reversed: 'List<E>()', get: 'E(int index)', set: 'E(int index, E element)', indexOf: 'int(Object obj)',
+        lastIndexOf: 'int(Object obj)', subList: 'List<E>(int fromIndex, int toIndex)',
+        listIterator: ['ListIterator<E>(int index)', 'ListIterator<E>()'], sort: 'void(Comparator<? super E> c)',
+        replaceAll: 'void(UnaryOperator<E> operator)'
+    };
+    const JAVA_QUEUE = {
+        ...JAVA_COLLECTION, remove: ['E()', 'boolean(Object obj)'], offer: 'boolean(E element)', poll: 'E()',
+        peek: 'E()', element: 'E()'
+    };
+    const JAVA_DEQUE = {
+        ...JAVA_QUEUE, ...JAVA_SEQUENCED, reversed: 'Deque<E>()', offerFirst: 'boolean(E element)',
+        offerLast: 'boolean(E element)', pollFirst: 'E()', pollLast: 'E()', peekFirst: 'E()', peekLast: 'E()',
+        push: 'void(E element)', pop: 'E()', removeFirstOccurrence: 'boolean(Object obj)',
+        removeLastOccurrence: 'boolean(Object obj)', descendingIterator: 'Iterator<E>()'
+    };
+    const JAVA_MAP = {
+        put: 'V(K key, V value)', get: 'V(Object key)',
+        remove: ['V(Object key)', 'boolean(Object key, Object value)'], containsKey: 'boolean(Object key)',
+        containsValue: 'boolean(Object value)', size: 'int()', isEmpty: 'boolean()', clear: 'void()',
+        keySet: 'Set<K>()', values: 'Collection<V>()', entrySet: 'Set<Map.Entry<K, V>>()',
+        getOrDefault: 'V(Object key, V defaultValue)', putIfAbsent: 'V(K key, V value)',
+        putAll: 'void(Map<? extends K, ? extends V> m)',
+        replace: ['boolean(K key, V oldValue, V newValue)', 'V(K key, V value)'],
+        replaceAll: 'void(BiFunction<? super K, ? super V, ? extends V> function)',
+        forEach: 'void(BiConsumer<? super K, ? super V> action)',
+        computeIfAbsent: 'V(K key, Function<? super K, ? extends V> mappingFunction)',
+        computeIfPresent: 'V(K key, BiFunction<? super K, ? super V, ? extends V> remappingFunction)',
+        compute: 'V(K key, BiFunction<? super K, ? super V, ? extends V> remappingFunction)',
+        merge: 'V(K key, V value, BiFunction<? super V, ? super V, ? extends V> remappingFunction)'
+    };
+    const JAVA_MAP_VIEWS = {
+        firstEntry: 'Map.Entry<K, V>()', lastEntry: 'Map.Entry<K, V>()', pollFirstEntry: 'Map.Entry<K, V>()',
+        pollLastEntry: 'Map.Entry<K, V>()', sequencedKeySet: 'SequencedSet<K>()',
+        sequencedValues: 'SequencedCollection<V>()', sequencedEntrySet: 'SequencedSet<Map.Entry<K, V>>()'
+    };
+    const JAVA_SEQUENCED_MAP = {
+        ...JAVA_MAP, ...JAVA_MAP_VIEWS, reversed: 'SequencedMap<K, V>()', putFirst: 'V(K key, V value)',
+        putLast: 'V(K key, V value)'
+    };
+    // Sorted containers determine their own order. Positional insertion would throw.
+    const JAVA_SORTED_MAP = {
+        ...JAVA_MAP, ...JAVA_MAP_VIEWS, reversed: 'SortedMap<K, V>()', firstKey: 'K()', lastKey: 'K()',
+        headMap: 'SortedMap<K, V>(K toKey)', tailMap: 'SortedMap<K, V>(K fromKey)',
+        subMap: 'SortedMap<K, V>(K fromKey, K toKey)', comparator: 'Comparator<? super K>()'
+    };
+    const JAVA_NAVIGABLE_MAP = {
+        ...JAVA_SORTED_MAP, reversed: 'NavigableMap<K, V>()',
+        headMap: ['NavigableMap<K, V>(K toKey, boolean inclusive)', 'SortedMap<K, V>(K toKey)'],
+        tailMap: ['NavigableMap<K, V>(K fromKey, boolean inclusive)', 'SortedMap<K, V>(K fromKey)'],
+        subMap: [
+            'NavigableMap<K, V>(K fromKey, boolean fromInclusive, K toKey, boolean toInclusive)',
+            'SortedMap<K, V>(K fromKey, K toKey)'
+        ],
+        floorKey: 'K(K key)', ceilingKey: 'K(K key)', lowerKey: 'K(K key)', higherKey: 'K(K key)',
+        floorEntry: 'Map.Entry<K, V>(K key)', ceilingEntry: 'Map.Entry<K, V>(K key)',
+        lowerEntry: 'Map.Entry<K, V>(K key)', higherEntry: 'Map.Entry<K, V>(K key)',
+        descendingMap: 'NavigableMap<K, V>()', navigableKeySet: 'NavigableSet<K>()',
+        descendingKeySet: 'NavigableSet<K>()'
+    };
+    const JAVA_SORTED_SET = {
+        ...JAVA_COLLECTION, ...JAVA_ENDS, reversed: 'SortedSet<E>()', first: 'E()', last: 'E()',
+        headSet: 'SortedSet<E>(E toElement)', tailSet: 'SortedSet<E>(E fromElement)',
+        subSet: 'SortedSet<E>(E fromElement, E toElement)', comparator: 'Comparator<? super E>()'
+    };
+    const JAVA_NAVIGABLE_SET = {
+        ...JAVA_SORTED_SET, reversed: 'NavigableSet<E>()',
+        headSet: ['NavigableSet<E>(E toElement, boolean inclusive)', 'SortedSet<E>(E toElement)'],
+        tailSet: ['NavigableSet<E>(E fromElement, boolean inclusive)', 'SortedSet<E>(E fromElement)'],
+        subSet: [
+            'NavigableSet<E>(E fromElement, boolean fromInclusive, E toElement, boolean toInclusive)',
+            'SortedSet<E>(E fromElement, E toElement)'
+        ],
+        floor: 'E(E e)', ceiling: 'E(E e)', higher: 'E(E e)', lower: 'E(E e)', pollFirst: 'E()', pollLast: 'E()',
+        descendingSet: 'NavigableSet<E>()', descendingIterator: 'Iterator<E>()'
+    };
+
+    // Expand the primitive array overloads without listing every numeric type repeatedly.
+    const JAVA_NUMERIC = ['int', 'long', 'double', 'char', 'byte', 'float', 'short'];
+    const JAVA_PRIMITIVES = [...JAVA_NUMERIC, 'boolean'];
+    function javaArraySignatures(types, ...patterns) {
+        return types.flatMap(type => patterns.map(pattern => pattern.replaceAll('#', type)));
+    }
+
+    function javaMapFactories() {
+        const params = [];
+        return Array.from({ length: 11 }, (_, i) => {
+            if (i) params.push('K k' + i, 'V v' + i);
+            return 'Map<K, V>(' + params.join(', ') + ')';
+        });
+    }
+
     const JAVA_API = {
-        'ArrayList': {
-            methods: ['add', 'get', 'set', 'remove', 'size', 'isEmpty', 'clear', 'contains',
-                      'indexOf', 'lastIndexOf', 'toArray', 'addAll', 'removeAll', 'retainAll',
-                      'subList', 'iterator', 'forEach', 'stream', 'sort', 'ensureCapacity', 'trimToSize'],
-            signatures: {
-                'add':    { params: ['E element'], ret: 'boolean' },
-                'addAt':  { params: ['int index', 'E element'], ret: 'void' },
-                'get':    { params: ['int index'], ret: 'E' },
-                'set':    { params: ['int index', 'E element'], ret: 'E' },
-                'remove': { params: ['int index'], ret: 'E' },
-                'size':   { params: [], ret: 'int' },
-                'contains': { params: ['Object o'], ret: 'boolean' },
-                'indexOf': { params: ['Object o'], ret: 'int' },
-                'isEmpty': { params: [], ret: 'boolean' },
-                'clear':  { params: [], ret: 'void' }
-            }
+        ArrayList: {
+            methods: { ...JAVA_LIST, ensureCapacity: 'void(int minCapacity)', trimToSize: 'void()' },
+            constructors: ['()', '(int initialCapacity)', '(Collection<? extends E> c)']
         },
-        'LinkedList': {
-            methods: ['add', 'get', 'set', 'remove', 'size', 'isEmpty', 'clear', 'contains',
-                      'addFirst', 'addLast', 'getFirst', 'getLast', 'removeFirst', 'removeLast',
-                      'peek', 'peekFirst', 'peekLast', 'poll', 'pollFirst', 'pollLast',
-                      'push', 'pop', 'offer', 'offerFirst', 'offerLast', 'indexOf', 'iterator'],
-            signatures: {
-                'addFirst':    { params: ['E element'], ret: 'void' },
-                'addLast':     { params: ['E element'], ret: 'void' },
-                'getFirst':    { params: [], ret: 'E' },
-                'getLast':     { params: [], ret: 'E' },
-                'removeFirst': { params: [], ret: 'E' },
-                'removeLast':  { params: [], ret: 'E' },
-                'peek':        { params: [], ret: 'E' },
-                'poll':        { params: [], ret: 'E' },
-                'push':        { params: ['E element'], ret: 'void' },
-                'pop':         { params: [], ret: 'E' },
-                'offer':       { params: ['E element'], ret: 'boolean' }
-            }
+        LinkedList: {
+            methods: {
+                ...JAVA_DEQUE, ...JAVA_LIST, remove: ['E(int index)', 'boolean(Object obj)', 'E()'],
+                reversed: 'LinkedList<E>()'
+            },
+            constructors: ['()', '(Collection<? extends E> c)']
         },
-        'HashMap': {
-            methods: ['put', 'get', 'remove', 'containsKey', 'containsValue', 'size', 'isEmpty',
-                      'clear', 'keySet', 'values', 'entrySet', 'getOrDefault', 'putIfAbsent',
-                      'replace', 'forEach', 'computeIfAbsent', 'compute', 'merge'],
-            signatures: {
-                'put':          { params: ['K key', 'V value'], ret: 'V' },
-                'get':          { params: ['Object key'], ret: 'V' },
-                'remove':       { params: ['Object key'], ret: 'V' },
-                'containsKey':  { params: ['Object key'], ret: 'boolean' },
-                'containsValue':{ params: ['Object value'], ret: 'boolean' },
-                'getOrDefault': { params: ['Object key', 'V defaultValue'], ret: 'V' },
-                'putIfAbsent':  { params: ['K key', 'V value'], ret: 'V' },
-                'keySet':       { params: [], ret: 'Set<K>' },
-                'values':       { params: [], ret: 'Collection<V>' },
-                'entrySet':     { params: [], ret: 'Set<Map.Entry<K,V>>' }
-            }
+        HashMap: {
+            methods: JAVA_MAP,
+            staticMethods: { newHashMap: 'HashMap<K, V>(int numMappings)' },
+            constructors: [
+                '()', '(int initialCapacity)', '(Map<? extends K, ? extends V> m)',
+                '(int initialCapacity, float loadFactor)'
+            ]
         },
-        'HashSet': {
-            methods: ['add', 'remove', 'contains', 'size', 'isEmpty', 'clear', 'iterator',
-                      'addAll', 'removeAll', 'retainAll', 'toArray', 'forEach', 'stream'],
-            signatures: {
-                'add':      { params: ['E element'], ret: 'boolean' },
-                'remove':   { params: ['Object o'], ret: 'boolean' },
-                'contains': { params: ['Object o'], ret: 'boolean' },
-                'size':     { params: [], ret: 'int' },
-                'isEmpty':  { params: [], ret: 'boolean' },
-                'clear':    { params: [], ret: 'void' }
-            }
+        HashSet: {
+            methods: JAVA_COLLECTION,
+            staticMethods: { newHashSet: 'HashSet<T>(int numElements)' },
+            constructors: [
+                '()', '(int initialCapacity)', '(Collection<? extends E> c)',
+                '(int initialCapacity, float loadFactor)'
+            ]
         },
-        'Stack': {
-            methods: ['push', 'pop', 'peek', 'empty', 'search', 'size'],
-            signatures: {
-                'push':   { params: ['E item'], ret: 'E' },
-                'pop':    { params: [], ret: 'E' },
-                'peek':   { params: [], ret: 'E' },
-                'empty':  { params: [], ret: 'boolean' },
-                'search': { params: ['Object o'], ret: 'int' },
-                'size':   { params: [], ret: 'int' }
-            }
+        Stack: {
+            methods: {
+                ...JAVA_LIST, push: 'E(E item)', pop: 'E()', peek: 'E()', empty: 'boolean()',
+                search: 'int(Object obj)'
+            },
+            constructors: '()'
         },
-        'Queue': {
-            methods: ['offer', 'poll', 'peek', 'element', 'size', 'isEmpty', 'add', 'remove'],
-            signatures: {
-                'offer':  { params: ['E element'], ret: 'boolean' },
-                'poll':   { params: [], ret: 'E' },
-                'peek':   { params: [], ret: 'E' },
-                'element':{ params: [], ret: 'E' },
-                'add':    { params: ['E element'], ret: 'boolean' },
-                'remove': { params: [], ret: 'E' }
-            }
+        Queue: { methods: JAVA_QUEUE },
+        Deque: { methods: JAVA_DEQUE },
+        PriorityQueue: {
+            methods: { ...JAVA_QUEUE, comparator: 'Comparator<? super E>()' },
+            constructors: [
+                '()', '(int initialCapacity)', '(SortedSet<? extends E> c)', '(Collection<? extends E> c)',
+                '(PriorityQueue<? extends E> c)', '(Comparator<? super E> comparator)',
+                '(int initialCapacity, Comparator<? super E> comparator)'
+            ]
         },
-        'Deque': {
-            methods: ['addFirst', 'addLast', 'offerFirst', 'offerLast', 'removeFirst', 'removeLast',
-                      'pollFirst', 'pollLast', 'getFirst', 'getLast', 'peekFirst', 'peekLast',
-                      'push', 'pop', 'size', 'isEmpty'],
-            signatures: {
-                'addFirst':    { params: ['E element'], ret: 'void' },
-                'addLast':     { params: ['E element'], ret: 'void' },
-                'pollFirst':   { params: [], ret: 'E' },
-                'pollLast':    { params: [], ret: 'E' },
-                'peekFirst':   { params: [], ret: 'E' },
-                'peekLast':    { params: [], ret: 'E' }
-            }
+        TreeMap: {
+            methods: JAVA_NAVIGABLE_MAP,
+            constructors: [
+                '()', '(SortedMap<K, ? extends V> m)', '(Map<? extends K, ? extends V> m)',
+                '(Comparator<? super K> comparator)'
+            ]
         },
-        'PriorityQueue': {
-            methods: ['offer', 'poll', 'peek', 'size', 'isEmpty', 'clear', 'add', 'remove',
-                      'contains', 'iterator', 'toArray'],
-            signatures: {
-                'offer':  { params: ['E element'], ret: 'boolean' },
-                'poll':   { params: [], ret: 'E' },
-                'peek':   { params: [], ret: 'E' },
-                'add':    { params: ['E element'], ret: 'boolean' },
-                'remove': { params: ['Object o'], ret: 'boolean' }
-            }
+        TreeSet: {
+            methods: JAVA_NAVIGABLE_SET,
+            constructors: ['()', '(SortedSet<E> s)', '(Collection<? extends E> c)', '(Comparator<? super E> comparator)']
         },
-        'TreeMap': {
-            methods: ['put', 'get', 'remove', 'containsKey', 'firstKey', 'lastKey', 'floorKey',
-                      'ceilingKey', 'higherKey', 'lowerKey', 'size', 'isEmpty', 'clear', 'keySet'],
-            signatures: {
-                'put':        { params: ['K key', 'V value'], ret: 'V' },
-                'get':        { params: ['Object key'], ret: 'V' },
-                'firstKey':   { params: [], ret: 'K' },
-                'lastKey':    { params: [], ret: 'K' },
-                'floorKey':   { params: ['K key'], ret: 'K' },
-                'ceilingKey': { params: ['K key'], ret: 'K' }
-            }
+        String: {
+            methods: {
+                length: 'int()', charAt: 'char(int index)',
+                substring: ['String(int beginIndex)', 'String(int beginIndex, int endIndex)'],
+                indexOf: [
+                    'int(int ch)', 'int(int ch, int fromIndex)', 'int(int ch, int beginIndex, int endIndex)',
+                    'int(String str)', 'int(String str, int fromIndex)',
+                    'int(String str, int beginIndex, int endIndex)'
+                ],
+                lastIndexOf: [
+                    'int(int ch)', 'int(int ch, int fromIndex)', 'int(String str)',
+                    'int(String str, int fromIndex)'
+                ],
+                contains: 'boolean(CharSequence s)',
+                startsWith: ['boolean(String prefix, int toffset)', 'boolean(String prefix)'],
+                endsWith: 'boolean(String suffix)',
+                replace: ['String(char oldChar, char newChar)', 'String(CharSequence target, CharSequence replacement)'],
+                replaceAll: 'String(String regex, String replacement)',
+                replaceFirst: 'String(String regex, String replacement)',
+                split: ['String[](String regex, int limit)', 'String[](String regex)'], trim: 'String()',
+                toLowerCase: ['String(Locale locale)', 'String()'],
+                toUpperCase: ['String(Locale locale)', 'String()'], toCharArray: 'char[]()',
+                equals: 'boolean(Object anObject)', equalsIgnoreCase: 'boolean(String anotherString)',
+                compareTo: 'int(String anotherString)', isEmpty: 'boolean()', isBlank: 'boolean()',
+                matches: 'boolean(String regex)', repeat: 'String(int count)', strip: 'String()',
+                stripLeading: 'String()', stripTrailing: 'String()', concat: 'String(String str)',
+                chars: 'IntStream()', codePoints: 'IntStream()', codePointAt: 'int(int index)',
+                getChars: 'void(int srcBegin, int srcEnd, char[] dst, int dstBegin)', lines: 'Stream<String>()',
+                formatted: 'String(Object... args)'
+            },
+            staticMethods: {
+                valueOf: [
+                    'String(int i)', 'String(Object obj)', 'String(char[] data)',
+                    'String(char[] data, int offset, int count)', 'String(boolean b)', 'String(char c)',
+                    'String(long l)', 'String(float f)', 'String(double d)'
+                ],
+                join: [
+                    'String(CharSequence delimiter, CharSequence... elements)',
+                    'String(CharSequence delimiter, Iterable<? extends CharSequence> elements)'
+                ],
+                format: ['String(String format, Object... args)', 'String(Locale l, String format, Object... args)'],
+                copyValueOf: ['String(char[] data, int offset, int count)', 'String(char[] data)']
+            },
+            constructors: [
+                '()', '(char[] value)', '(byte[] bytes)', '(String original)', '(StringBuffer buffer)',
+                '(StringBuilder builder)', '(byte[] bytes, Charset charset)',
+                '(byte[] bytes, String charsetName)', '(char[] value, int offset, int count)',
+                '(byte[] bytes, int offset, int length)', '(int[] codePoints, int offset, int count)',
+                '(byte[] bytes, int offset, int length, Charset charset)',
+                '(byte[] bytes, int offset, int length, String charsetName)'
+            ]
         },
-        'TreeSet': {
-            methods: ['add', 'remove', 'contains', 'first', 'last', 'floor', 'ceiling', 'higher',
-                      'lower', 'size', 'isEmpty', 'clear', 'iterator'],
-            signatures: {
-                'add':     { params: ['E element'], ret: 'boolean' },
-                'first':   { params: [], ret: 'E' },
-                'last':    { params: [], ret: 'E' },
-                'floor':   { params: ['E element'], ret: 'E' },
-                'ceiling': { params: ['E element'], ret: 'E' }
-            }
+        List: {
+            methods: JAVA_LIST,
+            staticMethods: { of: 'List<E>(E... elements)', copyOf: 'List<E>(Collection<? extends E> coll)' }
         },
-        'String': {
-            methods: ['length', 'charAt', 'substring', 'indexOf', 'lastIndexOf', 'contains',
-                      'startsWith', 'endsWith', 'replace', 'replaceAll', 'split', 'trim',
-                      'toLowerCase', 'toUpperCase', 'toCharArray', 'equals', 'compareTo',
-                      'isEmpty', 'isBlank', 'matches', 'join'],
-            signatures: {
-                'charAt':    { params: ['int index'], ret: 'char' },
-                'substring': { params: ['int beginIndex', 'int endIndex'], ret: 'String' },
-                'indexOf':   { params: ['String str'], ret: 'int' },
-                'contains':  { params: ['CharSequence s'], ret: 'boolean' },
-                'replace':   { params: ['CharSequence target', 'CharSequence replacement'], ret: 'String' },
-                'split':     { params: ['String regex'], ret: 'String[]' },
-                'equals':    { params: ['Object obj'], ret: 'boolean' }
-            }
+        Map: {
+            methods: JAVA_MAP,
+            staticMethods: {
+                of: javaMapFactories(), ofEntries: 'Map<K, V>(Map.Entry<? extends K, ? extends V>... entries)',
+                entry: 'Entry<K, V>(K k, V v)', copyOf: 'Map<K, V>(Map<? extends K, ? extends V> map)'
+            },
+            nestedTypes: ['Entry']
         },
-        'List': {
-            methods: ['add', 'get', 'set', 'remove', 'size', 'isEmpty', 'clear', 'contains',
-                      'indexOf', 'lastIndexOf', 'toArray', 'addAll', 'removeAll', 'retainAll',
-                      'subList', 'iterator', 'forEach', 'stream', 'sort'],
-            signatures: {
-                'add':    { params: ['E element'], ret: 'boolean' },
-                'get':    { params: ['int index'], ret: 'E' },
-                'set':    { params: ['int index', 'E element'], ret: 'E' },
-                'remove': { params: ['int index'], ret: 'E' },
-                'size':   { params: [], ret: 'int' },
-                'contains': { params: ['Object o'], ret: 'boolean' },
-                'isEmpty': { params: [], ret: 'boolean' },
-                'clear':  { params: [], ret: 'void' }
-            }
+        Set: {
+            methods: JAVA_COLLECTION,
+            staticMethods: { of: 'Set<E>(E... elements)', copyOf: 'Set<E>(Collection<? extends E> coll)' }
         },
-        'Map': {
-            methods: ['put', 'get', 'remove', 'containsKey', 'containsValue', 'size', 'isEmpty',
-                      'clear', 'keySet', 'values', 'entrySet', 'getOrDefault', 'putIfAbsent',
-                      'replace', 'forEach', 'computeIfAbsent', 'compute', 'merge'],
-            signatures: {
-                'put':          { params: ['K key', 'V value'], ret: 'V' },
-                'get':          { params: ['Object key'], ret: 'V' },
-                'remove':       { params: ['Object key'], ret: 'V' },
-                'containsKey':  { params: ['Object key'], ret: 'boolean' },
-                'containsValue':{ params: ['Object value'], ret: 'boolean' },
-                'getOrDefault': { params: ['Object key', 'V defaultValue'], ret: 'V' },
-                'keySet':       { params: [], ret: 'Set<K>' },
-                'values':       { params: [], ret: 'Collection<V>' },
-                'entrySet':     { params: [], ret: 'Set<Map.Entry<K,V>>' }
-            }
+        StringBuilder: {
+            methods: {
+                append: [
+                    'StringBuilder(String str)', 'StringBuilder(int i)', 'StringBuilder(Object obj)',
+                    'StringBuilder(StringBuffer sb)', 'StringBuilder(CharSequence s)',
+                    'StringBuilder(CharSequence s, int start, int end)', 'StringBuilder(char[] str)',
+                    'StringBuilder(char[] str, int offset, int len)', 'StringBuilder(boolean b)',
+                    'StringBuilder(char c)', 'StringBuilder(long lng)', 'StringBuilder(float f)',
+                    'StringBuilder(double d)'
+                ],
+                insert: [
+                    'StringBuilder(int index, char[] str, int offset, int len)',
+                    'StringBuilder(int offset, Object obj)', 'StringBuilder(int offset, String str)',
+                    'StringBuilder(int offset, char[] str)', 'StringBuilder(int dstOffset, CharSequence s)',
+                    'StringBuilder(int dstOffset, CharSequence s, int start, int end)',
+                    'StringBuilder(int offset, boolean b)', 'StringBuilder(int offset, char c)',
+                    'StringBuilder(int offset, int i)', 'StringBuilder(int offset, long l)',
+                    'StringBuilder(int offset, float f)', 'StringBuilder(int offset, double d)'
+                ],
+                delete: 'StringBuilder(int start, int end)', deleteCharAt: 'StringBuilder(int index)',
+                replace: 'StringBuilder(int start, int end, String str)', reverse: 'StringBuilder()',
+                repeat: ['StringBuilder(int codePoint, int count)', 'StringBuilder(CharSequence cs, int count)'],
+                length: 'int()', isEmpty: 'boolean()', charAt: 'char(int index)',
+                setCharAt: 'void(int index, char ch)', setLength: 'void(int newLength)', toString: 'String()',
+                substring: ['String(int start)', 'String(int start, int end)'],
+                indexOf: ['int(String str)', 'int(String str, int fromIndex)'],
+                lastIndexOf: ['int(String str)', 'int(String str, int fromIndex)'], capacity: 'int()',
+                ensureCapacity: 'void(int minimumCapacity)', appendCodePoint: 'StringBuilder(int codePoint)',
+                chars: 'IntStream()', codePoints: 'IntStream()'
+            },
+            constructors: ['()', '(String str)', '(int capacity)', '(CharSequence seq)']
         },
-        'Set': {
-            methods: ['add', 'remove', 'contains', 'size', 'isEmpty', 'clear', 'iterator',
-                      'addAll', 'removeAll', 'retainAll', 'toArray', 'forEach', 'stream'],
-            signatures: {
-                'add':      { params: ['E element'], ret: 'boolean' },
-                'remove':   { params: ['Object o'], ret: 'boolean' },
-                'contains': { params: ['Object o'], ret: 'boolean' },
-                'size':     { params: [], ret: 'int' },
-                'isEmpty':  { params: [], ret: 'boolean' },
-                'clear':    { params: [], ret: 'void' }
-            }
+        Collection: { methods: JAVA_COLLECTION },
+        ArrayDeque: {
+            methods: JAVA_DEQUE,
+            constructors: ['()', '(int numElements)', '(Collection<? extends E> c)']
         },
-        'StringBuilder': {
-            methods: ['append', 'insert', 'delete', 'deleteCharAt', 'replace', 'reverse',
-                      'length', 'charAt', 'setCharAt', 'toString', 'substring'],
-            signatures: {
-                'append':      { params: ['String str'], ret: 'StringBuilder' },
-                'insert':      { params: ['int offset', 'String str'], ret: 'StringBuilder' },
-                'delete':      { params: ['int start', 'int end'], ret: 'StringBuilder' },
-                'deleteCharAt':{ params: ['int index'], ret: 'StringBuilder' },
-                'reverse':     { params: [], ret: 'StringBuilder' },
-                'toString':    { params: [], ret: 'String' }
-            }
+        SequencedCollection: {
+            methods: { ...JAVA_COLLECTION, ...JAVA_SEQUENCED, reversed: 'SequencedCollection<E>()' }
         },
-        'Collection': {
-            methods: ['add', 'addAll', 'remove', 'removeAll', 'retainAll', 'contains',
-                      'containsAll', 'size', 'isEmpty', 'clear', 'iterator', 'toArray',
-                      'forEach', 'stream', 'parallelStream'],
-            signatures: {
-                'add':      { params: ['E element'], ret: 'boolean' },
-                'remove':   { params: ['Object o'], ret: 'boolean' },
-                'contains': { params: ['Object o'], ret: 'boolean' },
-                'size':     { params: [], ret: 'int' },
-                'isEmpty':  { params: [], ret: 'boolean' },
-                'clear':    { params: [], ret: 'void' }
-            }
+        SequencedSet: { methods: { ...JAVA_COLLECTION, ...JAVA_SEQUENCED, reversed: 'SequencedSet<E>()' } },
+        SequencedMap: { methods: JAVA_SEQUENCED_MAP },
+        LinkedHashMap: {
+            methods: JAVA_SEQUENCED_MAP,
+            staticMethods: {
+                newLinkedHashMap: 'LinkedHashMap<K, V>(int numMappings)',
+                newHashMap: 'HashMap<K, V>(int numMappings)'
+            },
+            constructors: [
+                '()', '(int initialCapacity)', '(Map<? extends K, ? extends V> m)',
+                '(int initialCapacity, float loadFactor)',
+                '(int initialCapacity, float loadFactor, boolean accessOrder)'
+            ]
         },
-        'array': {
-            methods: ['length', 'clone'],
-            signatures: {
-                'clone': { params: [], ret: 'array' }
+        LinkedHashSet: {
+            methods: { ...JAVA_COLLECTION, ...JAVA_SEQUENCED, reversed: 'SequencedSet<E>()' },
+            staticMethods: {
+                newLinkedHashSet: 'LinkedHashSet<T>(int numElements)', newHashSet: 'HashSet<T>(int numElements)'
+            },
+            constructors: [
+                '()', '(int initialCapacity)', '(Collection<? extends E> c)',
+                '(int initialCapacity, float loadFactor)'
+            ]
+        },
+        SortedMap: { methods: JAVA_SORTED_MAP },
+        NavigableMap: { methods: JAVA_NAVIGABLE_MAP },
+        SortedSet: { methods: JAVA_SORTED_SET },
+        NavigableSet: { methods: JAVA_NAVIGABLE_SET },
+        Entry: {
+            methods: { getKey: 'K()', getValue: 'V()', setValue: 'V(V value)' },
+            staticMethods: {
+                comparingByKey: ['Comparator<Map.Entry<K, V>>(Comparator<? super K> cmp)', 'Comparator<Map.Entry<K, V>>()'],
+                comparingByValue: ['Comparator<Map.Entry<K, V>>(Comparator<? super V> cmp)', 'Comparator<Map.Entry<K, V>>()'],
+                copyOf: 'Map.Entry<K, V>(Map.Entry<? extends K, ? extends V> e)'
             },
             hidden: true
         },
-        'TreeNode': {
-            methods: ['val', 'left', 'right'],
-            signatures: {}
+        Iterator: {
+            methods: {
+                hasNext: 'boolean()', next: 'E()', remove: 'void()',
+                forEachRemaining: 'void(Consumer<? super E> action)'
+            }
         },
-        'ListNode': {
-            methods: ['val', 'next'],
-            signatures: {}
-        }
+        ListIterator: {
+            methods: {
+                hasNext: 'boolean()', next: 'E()', remove: 'void()', hasPrevious: 'boolean()', previous: 'E()',
+                nextIndex: 'int()', previousIndex: 'int()', set: 'void(E e)', add: 'void(E e)'
+            }
+        },
+        BitSet: {
+            methods: {
+                set: [
+                    'void(int bitIndex)', 'void(int bitIndex, boolean value)', 'void(int fromIndex, int toIndex)',
+                    'void(int fromIndex, int toIndex, boolean value)'
+                ],
+                clear: ['void(int bitIndex)', 'void(int fromIndex, int toIndex)', 'void()'],
+                flip: ['void(int bitIndex)', 'void(int fromIndex, int toIndex)'],
+                get: ['boolean(int bitIndex)', 'BitSet(int fromIndex, int toIndex)'], and: 'void(BitSet set)',
+                or: 'void(BitSet set)', xor: 'void(BitSet set)', andNot: 'void(BitSet set)',
+                intersects: 'boolean(BitSet set)', cardinality: 'int()', nextSetBit: 'int(int fromIndex)',
+                nextClearBit: 'int(int fromIndex)', previousSetBit: 'int(int fromIndex)',
+                previousClearBit: 'int(int fromIndex)', length: 'int()', isEmpty: 'boolean()', size: 'int()',
+                clone: 'Object()', toLongArray: 'long[]()', toByteArray: 'byte[]()', stream: 'IntStream()'
+            },
+            staticMethods: {
+                valueOf: [
+                    'BitSet(long[] longs)', 'BitSet(LongBuffer lb)', 'BitSet(byte[] bytes)',
+                    'BitSet(ByteBuffer bb)'
+                ]
+            },
+            constructors: ['()', '(int nbits)']
+        },
+        Comparator: {
+            methods: {
+                compare: 'int(T o1, T o2)', reversed: 'Comparator<T>()',
+                thenComparing: [
+                    'Comparator<T>(Comparator<? super T> other)',
+                    'Comparator<T>(Function<? super T, ? extends U> keyExtractor, Comparator<? super U> keyComparator)',
+                    'Comparator<T>(Function<? super T, ? extends U> keyExtractor)'
+                ],
+                thenComparingInt: 'Comparator<T>(ToIntFunction<? super T> keyExtractor)',
+                thenComparingLong: 'Comparator<T>(ToLongFunction<? super T> keyExtractor)',
+                thenComparingDouble: 'Comparator<T>(ToDoubleFunction<? super T> keyExtractor)'
+            },
+            staticMethods: {
+                naturalOrder: 'Comparator<T>()', reverseOrder: 'Comparator<T>()',
+                comparing: [
+                    'Comparator<T>(Function<? super T, ? extends U> keyExtractor, Comparator<? super U> keyComparator)',
+                    'Comparator<T>(Function<? super T, ? extends U> keyExtractor)'
+                ],
+                comparingInt: 'Comparator<T>(ToIntFunction<? super T> keyExtractor)',
+                comparingLong: 'Comparator<T>(ToLongFunction<? super T> keyExtractor)',
+                comparingDouble: 'Comparator<T>(ToDoubleFunction<? super T> keyExtractor)',
+                nullsFirst: 'Comparator<T>(Comparator<? super T> comparator)',
+                nullsLast: 'Comparator<T>(Comparator<? super T> comparator)'
+            }
+        },
+        Arrays: {
+            staticMethods: {
+                sort: [...javaArraySignatures(JAVA_NUMERIC, 'void(#[] a)', 'void(#[] a, int fromIndex, int toIndex)'),
+                    'void(Object[] a)',
+                    'void(Object[] a, int fromIndex, int toIndex)',
+                    'void(T[] a, Comparator<? super T> c)',
+                    'void(T[] a, int fromIndex, int toIndex, Comparator<? super T> c)'],
+                parallelSort: [...javaArraySignatures(JAVA_NUMERIC, 'void(#[] a)', 'void(#[] a, int fromIndex, int toIndex)'),
+                    'void(T[] a)',
+                    'void(T[] a, int fromIndex, int toIndex)',
+                    'void(T[] a, Comparator<? super T> cmp)',
+                    'void(T[] a, int fromIndex, int toIndex, Comparator<? super T> cmp)'],
+                binarySearch: [...javaArraySignatures(JAVA_NUMERIC, 'int(#[] a, # key)', 'int(#[] a, int fromIndex, int toIndex, # key)'),
+                    'int(Object[] a, Object key)',
+                    'int(Object[] a, int fromIndex, int toIndex, Object key)',
+                    'int(T[] a, T key, Comparator<? super T> c)',
+                    'int(T[] a, int fromIndex, int toIndex, T key, Comparator<? super T> c)'],
+                fill: [...javaArraySignatures(JAVA_PRIMITIVES, 'void(#[] a, # val)', 'void(#[] a, int fromIndex, int toIndex, # val)'),
+                    'void(Object[] a, Object val)',
+                    'void(Object[] a, int fromIndex, int toIndex, Object val)'],
+                copyOf: [...javaArraySignatures(JAVA_PRIMITIVES, '#[](#[] original, int newLength)'),
+                    'T[](T[] original, int newLength)',
+                    'T[](U[] original, int newLength, Class<? extends T[]> newType)'],
+                copyOfRange: [...javaArraySignatures(JAVA_PRIMITIVES, '#[](#[] original, int from, int to)'),
+                    'T[](T[] original, int from, int to)',
+                    'T[](U[] original, int from, int to, Class<? extends T[]> newType)'],
+                asList: 'List<T>(T... a)',
+                stream: [
+                    'IntStream(int[] array)', 'IntStream(int[] array, int startInclusive, int endExclusive)',
+                    'Stream<T>(T[] array)', 'Stream<T>(T[] array, int startInclusive, int endExclusive)',
+                    'LongStream(long[] array)', 'LongStream(long[] array, int startInclusive, int endExclusive)',
+                    'DoubleStream(double[] array)',
+                    'DoubleStream(double[] array, int startInclusive, int endExclusive)'
+                ],
+                setAll: [
+                    'void(int[] array, IntUnaryOperator generator)',
+                    'void(T[] array, IntFunction<? extends T> generator)',
+                    'void(long[] array, IntToLongFunction generator)',
+                    'void(double[] array, IntToDoubleFunction generator)'
+                ],
+                parallelSetAll: [
+                    'void(int[] array, IntUnaryOperator generator)',
+                    'void(T[] array, IntFunction<? extends T> generator)',
+                    'void(long[] array, IntToLongFunction generator)',
+                    'void(double[] array, IntToDoubleFunction generator)'
+                ],
+                parallelPrefix: [
+                    'void(int[] array, IntBinaryOperator op)',
+                    'void(int[] array, int fromIndex, int toIndex, IntBinaryOperator op)',
+                    'void(T[] array, BinaryOperator<T> op)',
+                    'void(T[] array, int fromIndex, int toIndex, BinaryOperator<T> op)',
+                    'void(long[] array, LongBinaryOperator op)',
+                    'void(long[] array, int fromIndex, int toIndex, LongBinaryOperator op)',
+                    'void(double[] array, DoubleBinaryOperator op)',
+                    'void(double[] array, int fromIndex, int toIndex, DoubleBinaryOperator op)'
+                ],
+                equals: [...javaArraySignatures(JAVA_PRIMITIVES, 'boolean(#[] a, #[] a2)', 'boolean(#[] a, int aFromIndex, int aToIndex, #[] b, int bFromIndex, int bToIndex)'),
+                    'boolean(Object[] a, Object[] a2)',
+                    'boolean(Object[] a, int aFromIndex, int aToIndex, Object[] b, int bFromIndex, int bToIndex)',
+                    'boolean(T[] a, T[] a2, Comparator<? super T> cmp)',
+                    'boolean(T[] a, int aFromIndex, int aToIndex, T[] b, int bFromIndex, int bToIndex, Comparator<? super T> cmp)'],
+                deepEquals: 'boolean(Object[] a1, Object[] a2)',
+                compare: [...javaArraySignatures(JAVA_PRIMITIVES, 'int(#[] a, #[] b)', 'int(#[] a, int aFromIndex, int aToIndex, #[] b, int bFromIndex, int bToIndex)'),
+                    'int(T[] a, T[] b)',
+                    'int(T[] a, int aFromIndex, int aToIndex, T[] b, int bFromIndex, int bToIndex)',
+                    'int(T[] a, T[] b, Comparator<? super T> cmp)',
+                    'int(T[] a, int aFromIndex, int aToIndex, T[] b, int bFromIndex, int bToIndex, Comparator<? super T> cmp)'],
+                compareUnsigned: [
+                    'int(int[] a, int[] b)',
+                    'int(int[] a, int aFromIndex, int aToIndex, int[] b, int bFromIndex, int bToIndex)',
+                    'int(byte[] a, byte[] b)',
+                    'int(byte[] a, int aFromIndex, int aToIndex, byte[] b, int bFromIndex, int bToIndex)',
+                    'int(short[] a, short[] b)',
+                    'int(short[] a, int aFromIndex, int aToIndex, short[] b, int bFromIndex, int bToIndex)',
+                    'int(long[] a, long[] b)',
+                    'int(long[] a, int aFromIndex, int aToIndex, long[] b, int bFromIndex, int bToIndex)'
+                ],
+                mismatch: [...javaArraySignatures(JAVA_PRIMITIVES, 'int(#[] a, #[] b)', 'int(#[] a, int aFromIndex, int aToIndex, #[] b, int bFromIndex, int bToIndex)'),
+                    'int(Object[] a, Object[] b)',
+                    'int(Object[] a, int aFromIndex, int aToIndex, Object[] b, int bFromIndex, int bToIndex)',
+                    'int(T[] a, T[] b, Comparator<? super T> cmp)',
+                    'int(T[] a, int aFromIndex, int aToIndex, T[] b, int bFromIndex, int bToIndex, Comparator<? super T> cmp)'],
+                hashCode: [...javaArraySignatures(JAVA_PRIMITIVES, 'int(#[] a)'),
+                    'int(Object[] a)'],
+                deepHashCode: 'int(Object[] a)',
+                toString: [...javaArraySignatures(JAVA_PRIMITIVES, 'String(#[] a)'),
+                    'String(Object[] a)'],
+                deepToString: 'String(Object[] a)'
+            }
+        },
+        Collections: {
+            staticMethods: {
+                sort: ['void(List<T> list)', 'void(List<T> list, Comparator<? super T> c)'],
+                binarySearch: [
+                    'int(List<? extends Comparable<? super T>> list, T key)',
+                    'int(List<? extends T> list, T key, Comparator<? super T> c)'
+                ],
+                reverse: 'void(List<?> list)',
+                reverseOrder: ['Comparator<T>(Comparator<T> cmp)', 'Comparator<T>()'],
+                swap: 'void(List<?> list, int i, int j)',
+                shuffle: [
+                    'void(List<?> list)', 'void(List<?> list, Random rnd)',
+                    'void(List<?> list, RandomGenerator rnd)'
+                ],
+                rotate: 'void(List<?> list, int distance)',
+                min: [
+                    'T(Collection<? extends T> coll)',
+                    'T(Collection<? extends T> coll, Comparator<? super T> comp)'
+                ],
+                max: [
+                    'T(Collection<? extends T> coll)',
+                    'T(Collection<? extends T> coll, Comparator<? super T> comp)'
+                ],
+                frequency: 'int(Collection<?> c, Object o)', fill: 'void(List<? super T> list, T obj)',
+                copy: 'void(List<? super T> dest, List<? extends T> src)',
+                addAll: 'boolean(Collection<? super T> c, T... elements)',
+                replaceAll: 'boolean(List<T> list, T oldVal, T newVal)',
+                disjoint: 'boolean(Collection<?> c1, Collection<?> c2)', nCopies: 'List<T>(int n, T o)',
+                emptyList: 'List<T>()', emptySet: 'Set<T>()', emptyMap: 'Map<K, V>()', singleton: 'Set<T>(T o)',
+                singletonList: 'List<T>(T o)', singletonMap: 'Map<K, V>(K key, V value)',
+                unmodifiableList: 'List<T>(List<? extends T> list)',
+                unmodifiableMap: 'Map<K, V>(Map<? extends K, ? extends V> m)',
+                unmodifiableSet: 'Set<T>(Set<? extends T> s)'
+            }
+        },
+        System: {
+            staticMethods: {
+                arraycopy: 'void(Object src, int srcPos, Object dest, int destPos, int length)',
+                currentTimeMillis: 'long()', nanoTime: 'long()'
+            },
+            staticFields: ['out', 'err']
+        },
+        PrintStream: {
+            methods: {
+                print: [
+                    'void(int i)', 'void(String s)', 'void(boolean b)', 'void(char c)', 'void(long l)',
+                    'void(float f)', 'void(double d)', 'void(char[] s)', 'void(Object obj)'
+                ],
+                println: [
+                    'void(int x)', 'void(String x)', 'void(boolean x)', 'void(char x)', 'void(long x)',
+                    'void(float x)', 'void(double x)', 'void(char[] x)', 'void(Object x)', 'void()'
+                ],
+                printf: [
+                    'PrintStream(String format, Object... args)',
+                    'PrintStream(Locale l, String format, Object... args)'
+                ],
+                format: [
+                    'PrintStream(String format, Object... args)',
+                    'PrintStream(Locale l, String format, Object... args)'
+                ]
+            },
+            hidden: true
+        },
+        Math: {
+            staticMethods: {
+                max: [
+                    'int(int a, int b)', 'long(long a, long b)', 'float(float a, float b)',
+                    'double(double a, double b)'
+                ],
+                min: [
+                    'int(int a, int b)', 'long(long a, long b)', 'float(float a, float b)',
+                    'double(double a, double b)'
+                ],
+                abs: ['int(int a)', 'long(long a)', 'float(float a)', 'double(double a)'],
+                pow: 'double(double a, double b)', sqrt: 'double(double a)', cbrt: 'double(double a)',
+                ceil: 'double(double a)', floor: 'double(double a)', round: ['int(float a)', 'long(double a)'],
+                floorDiv: ['int(int x, int y)', 'long(long x, int y)', 'long(long x, long y)'],
+                floorMod: ['int(int x, int y)', 'int(long x, int y)', 'long(long x, long y)'],
+                ceilDiv: ['int(int x, int y)', 'long(long x, int y)', 'long(long x, long y)'],
+                ceilMod: ['int(int x, int y)', 'int(long x, int y)', 'long(long x, long y)'],
+                clamp: [
+                    'int(long value, int min, int max)', 'long(long value, long min, long max)',
+                    'double(double value, double min, double max)', 'float(float value, float min, float max)'
+                ],
+                log: 'double(double a)', log10: 'double(double a)', exp: 'double(double a)',
+                hypot: 'double(double x, double y)', signum: ['double(double d)', 'float(float f)'],
+                addExact: ['int(int x, int y)', 'long(long x, long y)'],
+                subtractExact: ['int(int x, int y)', 'long(long x, long y)'],
+                multiplyExact: ['int(int x, int y)', 'long(long x, int y)', 'long(long x, long y)'],
+                toIntExact: 'int(long value)', random: 'double()', sin: 'double(double a)',
+                cos: 'double(double a)', atan2: 'double(double y, double x)'
+            },
+            staticFields: ['PI', 'E', 'TAU']
+        },
+        Integer: {
+            methods: {
+                intValue: 'int()', longValue: 'long()', doubleValue: 'double()',
+                compareTo: 'int(Integer anotherInteger)', equals: 'boolean(Object obj)', toString: 'String()'
+            },
+            staticMethods: {
+                valueOf: ['Integer(String s, int radix)', 'Integer(String s)', 'Integer(int i)'],
+                compare: 'int(int x, int y)', compareUnsigned: 'int(int x, int y)', min: 'int(int a, int b)',
+                max: 'int(int a, int b)', sum: 'int(int a, int b)', signum: 'int(int i)',
+                toString: ['String(int i, int radix)', 'String(int i)'], toBinaryString: 'String(int i)',
+                toHexString: 'String(int i)', toOctalString: 'String(int i)',
+                toUnsignedString: ['String(int i, int radix)', 'String(int i)'], bitCount: 'int(int i)',
+                highestOneBit: 'int(int i)', lowestOneBit: 'int(int i)', numberOfLeadingZeros: 'int(int i)',
+                numberOfTrailingZeros: 'int(int i)', reverse: 'int(int i)', reverseBytes: 'int(int i)',
+                rotateLeft: 'int(int i, int distance)', rotateRight: 'int(int i, int distance)',
+                divideUnsigned: 'int(int dividend, int divisor)',
+                remainderUnsigned: 'int(int dividend, int divisor)',
+                parseInt: [
+                    'int(String s, int radix)', 'int(String s)',
+                    'int(CharSequence s, int beginIndex, int endIndex, int radix)'
+                ],
+                parseUnsignedInt: [
+                    'int(String s, int radix)', 'int(String s)',
+                    'int(CharSequence s, int beginIndex, int endIndex, int radix)'
+                ],
+                toUnsignedLong: 'long(int x)'
+            },
+            staticFields: ['MAX_VALUE', 'MIN_VALUE', 'SIZE', 'BYTES']
+        },
+        Long: {
+            methods: {
+                intValue: 'int()', longValue: 'long()', doubleValue: 'double()',
+                compareTo: 'int(Long anotherLong)', equals: 'boolean(Object obj)', toString: 'String()'
+            },
+            staticMethods: {
+                valueOf: ['Long(String s, int radix)', 'Long(String s)', 'Long(long l)'],
+                compare: 'int(long x, long y)', compareUnsigned: 'int(long x, long y)',
+                min: 'long(long a, long b)', max: 'long(long a, long b)', sum: 'long(long a, long b)',
+                signum: 'int(long i)', toString: ['String(long i, int radix)', 'String(long i)'],
+                toBinaryString: 'String(long i)', toHexString: 'String(long i)', toOctalString: 'String(long i)',
+                toUnsignedString: ['String(long i, int radix)', 'String(long i)'], bitCount: 'int(long i)',
+                highestOneBit: 'long(long i)', lowestOneBit: 'long(long i)', numberOfLeadingZeros: 'int(long i)',
+                numberOfTrailingZeros: 'int(long i)', reverse: 'long(long i)', reverseBytes: 'long(long i)',
+                rotateLeft: 'long(long i, int distance)', rotateRight: 'long(long i, int distance)',
+                divideUnsigned: 'long(long dividend, long divisor)',
+                remainderUnsigned: 'long(long dividend, long divisor)',
+                parseLong: [
+                    'long(String s, int radix)', 'long(String s)',
+                    'long(CharSequence s, int beginIndex, int endIndex, int radix)'
+                ],
+                parseUnsignedLong: [
+                    'long(String s, int radix)', 'long(String s)',
+                    'long(CharSequence s, int beginIndex, int endIndex, int radix)'
+                ]
+            },
+            staticFields: ['MAX_VALUE', 'MIN_VALUE', 'SIZE', 'BYTES']
+        },
+        Double: {
+            methods: {
+                intValue: 'int()', longValue: 'long()', doubleValue: 'double()',
+                compareTo: 'int(Double anotherDouble)', equals: 'boolean(Object obj)', toString: 'String()',
+                isNaN: 'boolean()', isInfinite: 'boolean()'
+            },
+            staticMethods: {
+                parseDouble: 'double(String s)', valueOf: ['Double(String s)', 'Double(double d)'],
+                compare: 'int(double d1, double d2)', max: 'double(double a, double b)',
+                min: 'double(double a, double b)', sum: 'double(double a, double b)', isNaN: 'boolean(double v)',
+                isFinite: 'boolean(double d)', isInfinite: 'boolean(double v)', toString: 'String(double d)'
+            },
+            staticFields: ['MAX_VALUE', 'MIN_VALUE', 'SIZE', 'BYTES', 'NaN', 'POSITIVE_INFINITY', 'NEGATIVE_INFINITY']
+        },
+        Character: {
+            methods: {
+                charValue: 'char()', compareTo: 'int(Character anotherCharacter)', equals: 'boolean(Object obj)',
+                toString: 'String()'
+            },
+            staticMethods: {
+                isDigit: ['boolean(int codePoint)', 'boolean(char ch)'],
+                isLetter: ['boolean(int codePoint)', 'boolean(char ch)'],
+                isLetterOrDigit: ['boolean(int codePoint)', 'boolean(char ch)'],
+                isUpperCase: ['boolean(int codePoint)', 'boolean(char ch)'],
+                isLowerCase: ['boolean(int codePoint)', 'boolean(char ch)'],
+                isWhitespace: ['boolean(int codePoint)', 'boolean(char ch)'],
+                isAlphabetic: 'boolean(int codePoint)', toUpperCase: ['int(int codePoint)', 'char(char ch)'],
+                toLowerCase: ['int(int codePoint)', 'char(char ch)'],
+                getNumericValue: ['int(int codePoint)', 'int(char ch)'],
+                digit: ['int(int codePoint, int radix)', 'int(char ch, int radix)'],
+                forDigit: 'char(int digit, int radix)', compare: 'int(char x, char y)',
+                valueOf: 'Character(char c)', toString: ['String(int codePoint)', 'String(char c)'],
+                toChars: ['int(int codePoint, char[] dst, int dstIndex)', 'char[](int codePoint)']
+            },
+            staticFields: ['MIN_VALUE', 'MAX_VALUE']
+        },
+        BigInteger: {
+            methods: {
+                intValue: 'int()', longValue: 'long()', doubleValue: 'double()', compareTo: 'int(BigInteger val)',
+                equals: 'boolean(Object x)', toString: ['String(int radix)', 'String()'],
+                add: 'BigInteger(BigInteger val)', subtract: 'BigInteger(BigInteger val)',
+                multiply: 'BigInteger(BigInteger val)', divide: 'BigInteger(BigInteger val)',
+                remainder: 'BigInteger(BigInteger val)', mod: 'BigInteger(BigInteger m)',
+                modPow: 'BigInteger(BigInteger exponent, BigInteger m)', modInverse: 'BigInteger(BigInteger m)',
+                pow: 'BigInteger(int exponent)', sqrt: 'BigInteger()', gcd: 'BigInteger(BigInteger val)',
+                abs: 'BigInteger()', negate: 'BigInteger()', signum: 'int()', min: 'BigInteger(BigInteger val)',
+                max: 'BigInteger(BigInteger val)', bitCount: 'int()', bitLength: 'int()',
+                testBit: 'boolean(int n)', shiftLeft: 'BigInteger(int n)', shiftRight: 'BigInteger(int n)',
+                and: 'BigInteger(BigInteger val)', or: 'BigInteger(BigInteger val)',
+                xor: 'BigInteger(BigInteger val)', not: 'BigInteger()', isProbablePrime: 'boolean(int certainty)'
+            },
+            staticMethods: { valueOf: 'BigInteger(long val)' },
+            staticFields: ['ZERO', 'ONE', 'TWO', 'TEN'],
+            constructors: [
+                '(byte[] val)', '(String val)', '(String val, int radix)', '(int numBits, Random rnd)',
+                '(byte[] val, int off, int len)', '(int signum, byte[] magnitude)',
+                '(int bitLength, int certainty, Random rnd)', '(int signum, byte[] magnitude, int off, int len)'
+            ]
+        },
+        Stream: {
+            methods: {
+                filter: 'Stream<T>(Predicate<? super T> predicate)',
+                map: 'Stream<R>(Function<? super T, ? extends R> mapper)',
+                flatMap: 'Stream<R>(Function<? super T, ? extends Stream<? extends R>> mapper)',
+                distinct: 'Stream<T>()', sorted: ['Stream<T>(Comparator<? super T> comparator)', 'Stream<T>()'],
+                limit: 'Stream<T>(long maxSize)', skip: 'Stream<T>(long n)',
+                takeWhile: 'Stream<T>(Predicate<? super T> predicate)',
+                dropWhile: 'Stream<T>(Predicate<? super T> predicate)',
+                peek: 'Stream<T>(Consumer<? super T> action)', forEach: 'void(Consumer<? super T> action)',
+                forEachOrdered: 'void(Consumer<? super T> action)',
+                toArray: ['A[](IntFunction<A[]> generator)', 'Object[]()'],
+                collect: [
+                    'R(Supplier<R> supplier, BiConsumer<R, ? super T> accumulator, BiConsumer<R, R> combiner)',
+                    'R(Collector<? super T, A, R> collector)'
+                ],
+                reduce: [
+                    'T(T identity, BinaryOperator<T> accumulator)', 'Optional<T>(BinaryOperator<T> accumulator)',
+                    'U(U identity, BiFunction<U, ? super T, U> accumulator, BinaryOperator<U> combiner)'
+                ],
+                count: 'long()', min: 'Optional<T>(Comparator<? super T> comparator)',
+                max: 'Optional<T>(Comparator<? super T> comparator)',
+                anyMatch: 'boolean(Predicate<? super T> predicate)',
+                allMatch: 'boolean(Predicate<? super T> predicate)',
+                noneMatch: 'boolean(Predicate<? super T> predicate)', findFirst: 'Optional<T>()',
+                findAny: 'Optional<T>()', iterator: 'Iterator<T>()', toList: 'List<T>()',
+                mapToInt: 'IntStream(ToIntFunction<? super T> mapper)',
+                mapToLong: 'LongStream(ToLongFunction<? super T> mapper)',
+                mapToDouble: 'DoubleStream(ToDoubleFunction<? super T> mapper)',
+                flatMapToInt: 'IntStream(Function<? super T, ? extends IntStream> mapper)'
+            },
+            staticMethods: {
+                of: ['Stream<T>(T t)', 'Stream<T>(T... values)'], empty: 'Stream<T>()',
+                iterate: [
+                    'Stream<T>(T seed, UnaryOperator<T> f)',
+                    'Stream<T>(T seed, Predicate<? super T> hasNext, UnaryOperator<T> next)'
+                ],
+                generate: 'Stream<T>(Supplier<? extends T> s)',
+                concat: 'Stream<T>(Stream<? extends T> a, Stream<? extends T> b)', ofNullable: 'Stream<T>(T t)'
+            }
+        },
+        IntStream: {
+            methods: {
+                filter: 'IntStream(IntPredicate predicate)', map: 'IntStream(IntUnaryOperator mapper)',
+                flatMap: 'IntStream(IntFunction<? extends IntStream> mapper)', distinct: 'IntStream()',
+                sorted: 'IntStream()', limit: 'IntStream(long maxSize)', skip: 'IntStream(long n)',
+                takeWhile: 'IntStream(IntPredicate predicate)', dropWhile: 'IntStream(IntPredicate predicate)',
+                peek: 'IntStream(IntConsumer action)', forEach: 'void(IntConsumer action)',
+                forEachOrdered: 'void(IntConsumer action)', toArray: 'int[]()',
+                collect: 'R(Supplier<R> supplier, ObjIntConsumer<R> accumulator, BiConsumer<R, R> combiner)',
+                reduce: ['int(int identity, IntBinaryOperator op)', 'OptionalInt(IntBinaryOperator op)'],
+                count: 'long()', min: 'OptionalInt()', max: 'OptionalInt()',
+                anyMatch: 'boolean(IntPredicate predicate)', allMatch: 'boolean(IntPredicate predicate)',
+                noneMatch: 'boolean(IntPredicate predicate)', findFirst: 'OptionalInt()',
+                findAny: 'OptionalInt()', iterator: 'PrimitiveIterator.OfInt()',
+                mapToObj: 'Stream<U>(IntFunction<? extends U> mapper)', boxed: 'Stream<Integer>()', sum: 'int()',
+                average: 'OptionalDouble()', summaryStatistics: 'IntSummaryStatistics()',
+                mapToLong: 'LongStream(IntToLongFunction mapper)',
+                mapToDouble: 'DoubleStream(IntToDoubleFunction mapper)', asLongStream: 'LongStream()',
+                asDoubleStream: 'DoubleStream()'
+            },
+            staticMethods: {
+                of: ['IntStream(int t)', 'IntStream(int... values)'], empty: 'IntStream()',
+                iterate: [
+                    'IntStream(int seed, IntUnaryOperator f)',
+                    'IntStream(int seed, IntPredicate hasNext, IntUnaryOperator next)'
+                ],
+                generate: 'IntStream(IntSupplier s)', concat: 'IntStream(IntStream a, IntStream b)',
+                range: 'IntStream(int startInclusive, int endExclusive)',
+                rangeClosed: 'IntStream(int startInclusive, int endInclusive)'
+            }
+        },
+        LongStream: {
+            methods: {
+                filter: 'LongStream(LongPredicate predicate)', map: 'LongStream(LongUnaryOperator mapper)',
+                flatMap: 'LongStream(LongFunction<? extends LongStream> mapper)', distinct: 'LongStream()',
+                sorted: 'LongStream()', limit: 'LongStream(long maxSize)', skip: 'LongStream(long n)',
+                takeWhile: 'LongStream(LongPredicate predicate)',
+                dropWhile: 'LongStream(LongPredicate predicate)', peek: 'LongStream(LongConsumer action)',
+                forEach: 'void(LongConsumer action)', forEachOrdered: 'void(LongConsumer action)',
+                toArray: 'long[]()',
+                collect: 'R(Supplier<R> supplier, ObjLongConsumer<R> accumulator, BiConsumer<R, R> combiner)',
+                reduce: ['long(long identity, LongBinaryOperator op)', 'OptionalLong(LongBinaryOperator op)'],
+                count: 'long()', min: 'OptionalLong()', max: 'OptionalLong()',
+                anyMatch: 'boolean(LongPredicate predicate)', allMatch: 'boolean(LongPredicate predicate)',
+                noneMatch: 'boolean(LongPredicate predicate)', findFirst: 'OptionalLong()',
+                findAny: 'OptionalLong()', iterator: 'PrimitiveIterator.OfLong()',
+                mapToObj: 'Stream<U>(LongFunction<? extends U> mapper)', boxed: 'Stream<Long>()', sum: 'long()',
+                average: 'OptionalDouble()', summaryStatistics: 'LongSummaryStatistics()',
+                mapToInt: 'IntStream(LongToIntFunction mapper)',
+                mapToDouble: 'DoubleStream(LongToDoubleFunction mapper)', asDoubleStream: 'DoubleStream()'
+            },
+            staticMethods: {
+                of: ['LongStream(long t)', 'LongStream(long... values)'], empty: 'LongStream()',
+                iterate: [
+                    'LongStream(long seed, LongUnaryOperator f)',
+                    'LongStream(long seed, LongPredicate hasNext, LongUnaryOperator next)'
+                ],
+                generate: 'LongStream(LongSupplier s)', concat: 'LongStream(LongStream a, LongStream b)',
+                range: 'LongStream(long startInclusive, long endExclusive)',
+                rangeClosed: 'LongStream(long startInclusive, long endInclusive)'
+            }
+        },
+        DoubleStream: {
+            methods: {
+                filter: 'DoubleStream(DoublePredicate predicate)',
+                map: 'DoubleStream(DoubleUnaryOperator mapper)',
+                flatMap: 'DoubleStream(DoubleFunction<? extends DoubleStream> mapper)',
+                distinct: 'DoubleStream()', sorted: 'DoubleStream()', limit: 'DoubleStream(long maxSize)',
+                skip: 'DoubleStream(long n)', takeWhile: 'DoubleStream(DoublePredicate predicate)',
+                dropWhile: 'DoubleStream(DoublePredicate predicate)', peek: 'DoubleStream(DoubleConsumer action)',
+                forEach: 'void(DoubleConsumer action)', forEachOrdered: 'void(DoubleConsumer action)',
+                toArray: 'double[]()',
+                collect: 'R(Supplier<R> supplier, ObjDoubleConsumer<R> accumulator, BiConsumer<R, R> combiner)',
+                reduce: ['double(double identity, DoubleBinaryOperator op)', 'OptionalDouble(DoubleBinaryOperator op)'],
+                count: 'long()', min: 'OptionalDouble()', max: 'OptionalDouble()',
+                anyMatch: 'boolean(DoublePredicate predicate)', allMatch: 'boolean(DoublePredicate predicate)',
+                noneMatch: 'boolean(DoublePredicate predicate)', findFirst: 'OptionalDouble()',
+                findAny: 'OptionalDouble()', iterator: 'PrimitiveIterator.OfDouble()',
+                mapToObj: 'Stream<U>(DoubleFunction<? extends U> mapper)', boxed: 'Stream<Double>()',
+                sum: 'double()', average: 'OptionalDouble()', summaryStatistics: 'DoubleSummaryStatistics()',
+                mapToInt: 'IntStream(DoubleToIntFunction mapper)',
+                mapToLong: 'LongStream(DoubleToLongFunction mapper)'
+            },
+            staticMethods: {
+                of: ['DoubleStream(double t)', 'DoubleStream(double... values)'], empty: 'DoubleStream()',
+                iterate: [
+                    'DoubleStream(double seed, DoubleUnaryOperator f)',
+                    'DoubleStream(double seed, DoublePredicate hasNext, DoubleUnaryOperator next)'
+                ],
+                generate: 'DoubleStream(DoubleSupplier s)',
+                concat: 'DoubleStream(DoubleStream a, DoubleStream b)'
+            }
+        },
+        Collectors: {
+            staticMethods: {
+                toList: 'Collector<T, ?, List<T>>()', toSet: 'Collector<T, ?, Set<T>>()',
+                toMap: [
+                    'Collector<T, ?, Map<K, U>>(Function<? super T, ? extends K> keyMapper, Function<? super T, ? extends U> valueMapper)',
+                    'Collector<T, ?, Map<K, U>>(Function<? super T, ? extends K> keyMapper, Function<? super T, ? extends U> valueMapper, BinaryOperator<U> mergeFunction)',
+                    'Collector<T, ?, M>(Function<? super T, ? extends K> keyMapper, Function<? super T, ? extends U> valueMapper, BinaryOperator<U> mergeFunction, Supplier<M> mapFactory)'
+                ],
+                toCollection: 'Collector<T, ?, C>(Supplier<C> collectionFactory)',
+                joining: [
+                    'Collector<CharSequence, ?, String>(CharSequence delimiter)',
+                    'Collector<CharSequence, ?, String>(CharSequence delimiter, CharSequence prefix, CharSequence suffix)',
+                    'Collector<CharSequence, ?, String>()'
+                ],
+                counting: 'Collector<T, ?, Long>()',
+                groupingBy: [
+                    'Collector<T, ?, Map<K, List<T>>>(Function<? super T, ? extends K> classifier)',
+                    'Collector<T, ?, Map<K, D>>(Function<? super T, ? extends K> classifier, Collector<? super T, A, D> downstream)',
+                    'Collector<T, ?, M>(Function<? super T, ? extends K> classifier, Supplier<M> mapFactory, Collector<? super T, A, D> downstream)'
+                ],
+                mapping: 'Collector<T, ?, R>(Function<? super T, ? extends U> mapper, Collector<? super U, A, R> downstream)',
+                partitioningBy: [
+                    'Collector<T, ?, Map<Boolean, List<T>>>(Predicate<? super T> predicate)',
+                    'Collector<T, ?, Map<Boolean, D>>(Predicate<? super T> predicate, Collector<? super T, A, D> downstream)'
+                ],
+                summingInt: 'Collector<T, ?, Integer>(ToIntFunction<? super T> mapper)',
+                summingLong: 'Collector<T, ?, Long>(ToLongFunction<? super T> mapper)',
+                maxBy: 'Collector<T, ?, Optional<T>>(Comparator<? super T> comparator)',
+                minBy: 'Collector<T, ?, Optional<T>>(Comparator<? super T> comparator)'
+            }
+        },
+        Optional: {
+            methods: {
+                isPresent: 'boolean()', isEmpty: 'boolean()', ifPresent: 'void(Consumer<? super T> action)',
+                orElse: 'T(T other)', orElseGet: 'T(Supplier<? extends T> supplier)',
+                orElseThrow: ['T(Supplier<? extends X> exceptionSupplier)', 'T()'], stream: 'Stream<T>()',
+                get: 'T()', map: 'Optional<U>(Function<? super T, ? extends U> mapper)',
+                flatMap: 'Optional<U>(Function<? super T, ? extends Optional<? extends U>> mapper)',
+                filter: 'Optional<T>(Predicate<? super T> predicate)'
+            },
+            staticMethods: { of: 'Optional<T>(T value)', ofNullable: 'Optional<T>(T value)', empty: 'Optional<T>()' }
+        },
+        OptionalInt: {
+            methods: {
+                isPresent: 'boolean()', isEmpty: 'boolean()', ifPresent: 'void(IntConsumer action)',
+                orElse: 'int(int other)', orElseGet: 'int(IntSupplier supplier)',
+                orElseThrow: ['int(Supplier<? extends X> exceptionSupplier)', 'int()'], stream: 'IntStream()',
+                getAsInt: 'int()'
+            },
+            staticMethods: { of: 'OptionalInt(int value)', empty: 'OptionalInt()' }
+        },
+        OptionalLong: {
+            methods: {
+                isPresent: 'boolean()', isEmpty: 'boolean()', ifPresent: 'void(LongConsumer action)',
+                orElse: 'long(long other)', orElseGet: 'long(LongSupplier supplier)',
+                orElseThrow: ['long(Supplier<? extends X> exceptionSupplier)', 'long()'], stream: 'LongStream()',
+                getAsLong: 'long()'
+            },
+            staticMethods: { of: 'OptionalLong(long value)', empty: 'OptionalLong()' }
+        },
+        OptionalDouble: {
+            methods: {
+                isPresent: 'boolean()', isEmpty: 'boolean()', ifPresent: 'void(DoubleConsumer action)',
+                orElse: 'double(double other)', orElseGet: 'double(DoubleSupplier supplier)',
+                orElseThrow: ['double(Supplier<? extends X> exceptionSupplier)', 'double()'],
+                stream: 'DoubleStream()', getAsDouble: 'double()'
+            },
+            staticMethods: { of: 'OptionalDouble(double value)', empty: 'OptionalDouble()' }
+        },
+        array: { methods: { clone: 'array()' }, fields: ['length'], hidden: true },
+        TreeNode: { fields: ['val', 'left', 'right'] },
+        ListNode: { fields: ['val', 'next'] },
     };
+
+    JAVA_API.StringBuffer = JAVA_API.StringBuilder;
 
     // --- Java Snippets ---
     const JAVA_SNIPPETS = [
@@ -629,7 +1276,8 @@
     // --- Java Keywords ---
     const JAVA_KEYWORDS = ['return', 'break', 'continue', 'true', 'false', 'null',
         'if', 'else', 'for', 'while', 'do', 'switch', 'case', 'default',
-        'class', 'public', 'private', 'protected', 'static', 'final', 'abstract',
+        'class', 'interface', 'enum', 'record', 'var', 'instanceof', 'extends', 'implements', 'yield',
+        'public', 'private', 'protected', 'static', 'final', 'abstract',
         'new', 'this', 'super', 'throws', 'try', 'catch', 'finally', 'void',
         'int', 'long', 'double', 'float', 'char', 'boolean', 'byte', 'short'];
 
@@ -978,18 +1626,15 @@
     function normalizeJavaType(rawType) {
         if (!rawType) return '';
         const compact = rawType.replace(/\s+/g, ' ').trim();
-        if (/\[[^\]]*\]|\.\.\./.test(compact)) return 'array';
+        // Only an outer dimension makes this an array. PriorityQueue<int[]> is a heap.
+        if (/\]$|\.\.\.$/.test(compact)) return 'array';
 
         const base = normalizeType(compact);
         const aliases = {
-            'ArrayDeque': 'Deque',
-            'LinkedHashMap': 'Map',
             'ConcurrentHashMap': 'Map',
             'WeakHashMap': 'Map',
-            'LinkedHashSet': 'Set',
             'CopyOnWriteArrayList': 'List',
-            'Vector': 'List',
-            'StringBuffer': 'StringBuilder'
+            'Vector': 'List'
         };
         return aliases[base] || base;
     }
@@ -1083,6 +1728,14 @@
 
     function configureEditorSuggestions(editor) {
         editor.updateOptions(EDITOR_SUGGEST_OPTIONS);
+        const enableJavaHints = () => {
+            if (isModelLanguage(editor.getModel(), LANGUAGE_IDS.java)) {
+                editor.updateOptions({ parameterHints: { enabled: true } });
+            }
+        };
+        enableJavaHints();
+        editor.onDidChangeModelLanguage?.(enableJavaHints);
+        editor.onDidChangeModel?.(enableJavaHints);
     }
 
     function registerCompletionProvider(monaco, languageIds, provider) {
@@ -1157,50 +1810,143 @@
         return varTable;
     }
 
-    function buildJavaVarTable(code, model, position) {
-        const varTable = new Map();
-        // Covers fields, locals, method parameters and enhanced for-loop variables.
-        // The generic body is intentionally permissive so nested types such as
-        // Map<Integer, List<Integer>> are captured as one declaration type.
-        const re = /\b([a-zA-Z_$][\w$]*(?:\s*\.\s*[a-zA-Z_$][\w$]*)*(?:\s*<[^;=(){}]+>)?(?:\s*\[\s*\])*(?:\s*\.\.\.)?)\s+([a-zA-Z_$][\w$]*)\s*(?==|;|,|\)|:)/g;
+    // Track common return types for chained completions and var initializers.
+    function javaTypeArguments(type) {
+        const start = type.indexOf('<');
+        return start < 0 ? [] : splitTopLevel(type.slice(start + 1, type.lastIndexOf('>')), ',');
+    }
 
+    function javaElementType(type) {
+        if (normalizeJavaType(type) === 'array') return type.replace(/(?:\[[^\]]*\]|\.\.\.)\s*$/, '').trim();
+        return javaTypeArguments(type)[0];
+    }
+
+    function javaMemberType(receiver, member, args, varTable) {
+        const { type, isStatic } = receiver;
+        const base = normalizeJavaType(type);
+        const api = JAVA_API[base];
+        if (!api) return;
+        if (args === null) {
+            if (isStatic && base === 'System' && api.staticFields.includes(member)) return 'PrintStream';
+            if (isStatic && base === 'BigInteger' && api.staticFields.includes(member)) return base;
+            if (!isStatic && base === 'TreeNode' && (member === 'left' || member === 'right')) return base;
+            if (!isStatic && base === 'ListNode' && member === 'next') return base;
+            return;
+        }
+        const overloads = javaOverloads(receiver, member);
+        if (!overloads.length) return;
+
+        // Most chained calls can reuse the declared return type. These cases
+        // also need the element type supplied by an argument or collector.
+        if (base === 'Arrays') {
+            const input = varTable.get(args.split(',')[0].trim())?.type;
+            if (member === 'copyOf' || member === 'copyOfRange') return input || 'array';
+            if (member === 'stream') {
+                const element = input && javaElementType(input);
+                if (!element) return 'Stream';
+                return ({ int: 'IntStream', long: 'LongStream', double: 'DoubleStream' })[element]
+                    || 'Stream<' + element + '>';
+            }
+        }
+        if (base === 'Stream' && member === 'collect') {
+            const collector = args.match(/^Collectors\.to(List|Set)\s*\(/);
+            if (collector) {
+                const element = javaElementType(type);
+                return element ? collector[1] + '<' + element + '>' : collector[1];
+            }
+        }
+        if (member === 'clone') return type;
+        if (overloads.every(sig => sig.ret === overloads[0].ret)) return overloads[0].ret;
+        return rankJavaOverloads(overloads, splitTopLevel(args, ','), varTable)[0]?.ret;
+    }
+
+    // Ignore declarations in comments and delimiters inside string/char arguments.
+    function maskJavaLiterals(code) {
+        return code.replace(/\/\/[^\r\n]*|\/\*[\s\S]*?(?:\*\/|$)|"""[\s\S]*?(?:"""|$)|"(?:\\.|[^"\\\r\n])*(?:"|$)|'(?:\\.|[^'\\\r\n])*(?:'|$)/g,
+            token => token.startsWith('/') ? ' ' : token[0] + token[0]);
+    }
+
+    // Read just the expression ending at the cursor, skipping balanced calls and subscripts.
+    function resolveJavaReceiver(text, varTable, depth = 0) {
+        if (depth > 12) return null;
+        text = text.trimEnd();
+        if (text.endsWith('"')) return { type: 'String' };
+        const close = text.slice(-1);
+        let args = null;
+        if (close === ')' || close === ']') {
+            const open = close === ')' ? '(' : '[';
+            let i = text.length - 1;
+            let level = 1;
+            while (i > 0 && level) {
+                const ch = text[--i];
+                if (ch === close) level++;
+                if (ch === open) level--;
+            }
+            if (level) return null;
+            const left = text.slice(0, i).trimEnd();
+            if (close === ']') {
+                const array = resolveJavaReceiver(left, varTable, depth + 1);
+                if (!array || normalizeJavaType(array.type) !== 'array') return null;
+                return { type: javaElementType(array.type) };
+            }
+            args = text.slice(i + 1, -1).trim();
+            text = left;
+            const constructed = text.match(/\bnew\s+([\w$.]+(?:\s*<[^;(){}]*>)?)$/);
+            if (constructed) return { type: constructed[1] };
+        }
+
+        const match = text.match(/[\w$]+$/);
+        if (!match) return null;
+        const name = match[0];
+        const left = text.slice(0, match.index).trimEnd();
+        if (left.endsWith('.') && !/\b(?:this|java\.(?:lang|util|util\.stream|math))\.$/.test(left)) {
+            const receiver = resolveJavaReceiver(left.slice(0, -1), varTable, depth + 1);
+            if (!receiver) return null;
+            if (receiver.isStatic && JAVA_API[receiver.type]?.nestedTypes?.includes(name)) {
+                return { type: name, isStatic: true };
+            }
+            const type = javaMemberType(receiver, name, args, varTable);
+            return type ? { type } : null;
+        }
+        if (args !== null) return null;
+        if (varTable.has(name)) return varTable.get(name);
+        if (Object.hasOwn(JAVA_API, name)) return { type: name, isStatic: true };
+        return null;
+    }
+
+    function buildJavaVarTable(code) {
+        const varTable = new Map();
+        const addVariable = (name, type) => {
+            if (!type || KEYWORD_BLOCKLIST.has(name)) return;
+            const normalizedType = normalizeJavaType(type);
+            varTable.set(name, { type, normalizedType });
+        };
+        // Lazy generic matching keeps adjacent parameters separate, even with nested types.
+        const re = /\b([a-zA-Z_$][\w$]*(?:\s*\.\s*[a-zA-Z_$][\w$]*)*(?:\s*<[^;=(){}]+?>)?(?:\s*\[\s*\])*(?:\s*\.\.\.)?)\s+([a-zA-Z_$][\w$]*)\s*(?==|;|,|\)|:)/g;
         let m;
         while ((m = re.exec(code)) !== null) {
-            const rawType = m[1].trim();
-            const name = m[2];
-            const normalizedType = normalizeJavaType(rawType);
-            const isPrimitive = /^(?:byte|short|int|long|float|double|boolean|char)$/.test(normalizedType);
-            const isLikelyType = normalizedType === 'array' || isPrimitive || /^[A-Z_$]/.test(normalizedType);
-            if (rawType === 'var' || !isLikelyType || KEYWORD_BLOCKLIST.has(name)) continue;
-            varTable.set(name, {
-                type: rawType,
-                normalizedType: normalizedType
-            });
+            const type = m[1].trim();
+            const base = normalizeJavaType(type);
+            if (base === 'array' || /^(?:byte|short|int|long|float|double|boolean|char)$/.test(base) || /^[A-Z_$]/.test(base)) {
+                addVariable(m[2], type);
+            }
         }
 
-        // Java 10 local variable inference: var name = new ConcreteType(...).
-        const varRe = /\bvar\s+([a-zA-Z_$][\w$]*)\s*=\s*new\s+([a-zA-Z_$][\w$]*(?:\s*\.\s*[a-zA-Z_$][\w$]*)*(?:\s*<[^;(){}]*>)?(?:\s*\[[^\]]*\])*)/g;
-        while ((m = varRe.exec(code)) !== null) {
-            const name = m[1];
-            const rawType = m[2].trim();
-            varTable.set(name, {
-                type: rawType,
-                normalizedType: normalizeJavaType(rawType)
-            });
-        }
-
-        // Also infer constructor assignments when a declaration was not captured.
-        const constructorRe = /\b([a-zA-Z_$][\w$]*)\s*=\s*new\s+([a-zA-Z_$][\w$]*(?:\s*\.\s*[a-zA-Z_$][\w$]*)*(?:\s*<[^;(){}]*>)?(?:\s*\[[^\]]*\])*)/g;
+        // Keep the declared interface for e.g. Queue<Integer> q = new LinkedList<>().
+        const constructorRe = /\b([\w$]+)\s*=\s*new\s+([\w$.]+(?:\s*<[^;(){}]*>)?(?:\s*\[[^\]]*\])*)/g;
         while ((m = constructorRe.exec(code)) !== null) {
-            const variableName = m[1];
-            if (varTable.has(variableName)) continue;
-            const rawType = m[2].trim();
-            varTable.set(variableName, {
-                type: rawType,
-                normalizedType: normalizeJavaType(rawType)
-            });
+            if (!varTable.has(m[1])) addVariable(m[1], m[2].trim());
         }
-
+        const inferred = /\bvar\s+([\w$]+)\s*([=:])\s*([^;{}\n]+)/g;
+        while ((m = inferred.exec(code)) !== null) {
+            const [, name, operator, expression] = m;
+            const forEach = operator === ':';
+            const end = forEach ? expression.lastIndexOf(')') : expression.length;
+            if (end < 0) continue;
+            const receiver = resolveJavaReceiver(expression.slice(0, end), varTable);
+            if (!receiver || receiver.isStatic) continue;
+            addVariable(name, forEach ? javaElementType(receiver.type) : receiver.type);
+        }
         return varTable;
     }
 
@@ -1395,6 +2141,28 @@
             }
         }
 
+        return suggestions;
+    }
+
+    function makeJavaMemberSuggestions(receiver, monaco, range, prefix) {
+        if (!receiver) return [];
+        const type = normalizeJavaType(receiver.type);
+        const api = JAVA_API[type];
+        if (!api) return [];
+        const kinds = monaco.languages.CompletionItemKind;
+        const groups = receiver.isStatic
+            ? [[Object.keys(api.staticMethods || {}), kinds.Method], [api.staticFields, kinds.Constant], [api.nestedTypes, kinds.Class]]
+            : [[Object.keys(api.methods || {}), kinds.Method], [api.fields, kinds.Field]];
+        const suggestions = [];
+        for (const [members, kind] of groups) {
+            for (const name of members || []) {
+                if (!name.startsWith(prefix)) continue;
+                suggestions.push({
+                    label: name, kind, insertText: name, filterText: name, range,
+                    detail: type + '.' + name, sortText: '00_' + name
+                });
+            }
+        }
         return suggestions;
     }
 
@@ -1609,23 +2377,143 @@
         initModel();
     }
 
+    // Preferred concrete implementations for common LeetCode declarations.
+    const JAVA_IMPLEMENTATIONS = {
+        List: ['ArrayList', 'LinkedList', 'Stack'],
+        Collection: ['ArrayList', 'HashSet', 'ArrayDeque', 'LinkedList', 'PriorityQueue', 'TreeSet', 'LinkedHashSet', 'Stack'],
+        SequencedCollection: ['ArrayList', 'ArrayDeque', 'LinkedList', 'LinkedHashSet', 'TreeSet', 'Stack'],
+        Queue: ['ArrayDeque', 'LinkedList', 'PriorityQueue'],
+        Deque: ['ArrayDeque', 'LinkedList'],
+        Set: ['HashSet', 'LinkedHashSet', 'TreeSet'],
+        HashSet: ['HashSet', 'LinkedHashSet'],
+        SequencedSet: ['LinkedHashSet', 'TreeSet'],
+        SortedSet: ['TreeSet'],
+        NavigableSet: ['TreeSet'],
+        Map: ['HashMap', 'LinkedHashMap', 'TreeMap'],
+        HashMap: ['HashMap', 'LinkedHashMap'],
+        SequencedMap: ['LinkedHashMap', 'TreeMap'],
+        SortedMap: ['TreeMap'],
+        NavigableMap: ['TreeMap'],
+        CharSequence: ['StringBuilder', 'String', 'StringBuffer']
+    };
+    JAVA_IMPLEMENTATIONS.Iterable = JAVA_IMPLEMENTATIONS.Collection;
+    const JAVA_CONCRETE_TYPES = [
+        ...Object.keys(JAVA_API).filter(name => JAVA_API[name].constructors), 'TreeNode', 'ListNode'
+    ];
+
+    // Discard completed blocks and later declarations when ranking local variables.
+    function javaExpressionContext(prefix, index) {
+        const method = [...javaMethodDeclarations(prefix)].at(-1);
+        const scopes = [''];
+        for (const part of prefix.slice(method?.start || 0).match(/[^{}]+|[{}]/g) || []) {
+            if (part === '{') scopes.push('');
+            else if (part === '}' && scopes.length > 1) scopes.pop();
+            else scopes[scopes.length - 1] += part;
+        }
+        const local = buildJavaVarTable(scopes.join('\n'));
+        if (/\breturn\s*$/.test(prefix)) return { expected: method?.ret, local };
+        const assignment = /([\w$]+)((?:\s*\[[^\]]+\])*)\s*=\s*$/.exec(prefix);
+        if (assignment) {
+            const [, name, subscripts] = assignment;
+            if (/\bvar\s+[\w$]+\s*=\s*$/.test(prefix)) return {};
+            let expected = (local.get(name) || index.varTable.get(name))?.type;
+            for (const ch of subscripts) {
+                if (ch === '[' && expected) expected = javaElementType(expected);
+            }
+            local.delete(name);
+            return { expected, local };
+        }
+
+        const call = javaCallAtCursor(prefix);
+        if (!call) return {};
+        const vars = new Map([...index.varTable, ...local]);
+        const signatures = javaCallSignatures(call, { ...index, varTable: vars });
+        const arg = call.args.length - 1;
+        const lambda = call.args[arg].endsWith('->');
+        for (const { params } of signatures) {
+            const param = params[Math.min(arg, params.length - 1)];
+            if (!param) continue;
+            let type = param.replace(/\s+[\w$]+$/, '').replace(/\.\.\.$/, '');
+            if (lambda) {
+                // e.g. map.computeIfAbsent(key, k -> new ArrayList<>())
+                type = javaTypeArguments(type).at(-1)?.replace(/^\?\s+extends\s+/, '');
+            }
+            if (type && !/^(?:Object|[A-Z])$/.test(type)) return { expected: type, local };
+        }
+        return {};
+    }
+
+    function javaMatchesExpectedType(type, expected) {
+        const compact = t => t.replace(/\bjava\.(?:lang|util)\.|\s+/g, '');
+        const actual = compact(type);
+        const target = compact(expected);
+        if (actual === target || JAVA_BOXED_TYPES[actual] === target || JAVA_BOXED_TYPES[target] === actual) return true;
+        if (actual.endsWith(']') || target.endsWith(']')) return false;
+        const base = normalizeType(type);
+        if (!JAVA_IMPLEMENTATIONS[normalizeType(expected)]?.includes(base)) return false;
+        // Matching container classes alone cannot make List<String> a List<Integer>.
+        return !target.includes('<') || actual.slice(base.length) === target.slice(target.indexOf('<'));
+    }
+
+    function javaConstructorSuggestions(expected, prefix, model, position, monaco, range) {
+        const base = normalizeType(expected);
+        const array = expected && normalizeJavaType(expected) === 'array';
+        const implementations = JAVA_IMPLEMENTATIONS[base];
+        const known = array || !!implementations || JAVA_CONCRETE_TYPES.includes(base);
+        const candidates = array ? [base] : implementations || (known ? [base] : JAVA_CONCRETE_TYPES);
+        const word = model.getWordAtPosition?.(position);
+        if (word && word.startColumn === range.startColumn) range.endColumn = word.endColumn;
+        const suffix = model.getLineContent?.(position.lineNumber).slice(range.endColumn - 1).trimStart() || '';
+        const generic = !array && expected?.includes('<');
+        const suggestions = [];
+        for (const name of candidates) {
+            if (!name.toLowerCase().startsWith(prefix.toLowerCase())) continue;
+            let insertText = name;
+            if (known && !suffix.startsWith('<') && !suffix.startsWith('[')) {
+                if (array) {
+                    const brackets = expected.slice(expected.lastIndexOf('>') + 1);
+                    const dimensions = brackets.match(/\[/g)?.length || 1;
+                    insertText += '[$0]' + '[]'.repeat(dimensions - 1);
+                } else {
+                    if (generic) insertText += '<>';
+                    if (!suffix.startsWith('(')) insertText += '($0)';
+                }
+            }
+            const item = {
+                label: name, filterText: name, insertText, range,
+                kind: monaco.languages.CompletionItemKind.Constructor,
+                detail: known ? 'new ' + insertText.replace('$0', '') + ' → ' + expected : 'new ' + name,
+                sortText: String(suggestions.length).padStart(3, '0'),
+                preselect: !!known && suggestions.length === 0
+            };
+            if (insertText.includes('$0')) {
+                item.insertTextRules = monaco.languages.CompletionItemInsertTextRule.InsertAsSnippet;
+                if (!array) item.command = { id: 'editor.action.triggerParameterHints', title: 'Show parameter hints' };
+            }
+            suggestions.push(item);
+        }
+        return suggestions;
+    }
+
     function registerJavaCompletion(monaco) {
         const indexByModel = new WeakMap();
 
         const buildIndex = (model) => {
             try {
                 const code = model.getValue();
-                const varTable = buildJavaVarTable(code, model, { lineNumber: 99999, column: 1 });
+                const maskedCode = maskJavaLiterals(code);
+                const varTable = buildJavaVarTable(maskedCode);
                 const funcSet = new Set();
                 const funcRe = /\b([a-zA-Z_]\w*)\s*\(/g;
                 let m;
-                while ((m = funcRe.exec(code)) !== null) {
+                while ((m = funcRe.exec(maskedCode)) !== null) {
                     const name = m[1];
                     if (!KEYWORD_BLOCKLIST.has(name) && !JAVA_API[name]) {
                         funcSet.add(name);
                     }
                 }
                 const index = {
+                    maskedCode,
                     varTable: varTable,
                     funcSet: funcSet,
                     version: model.getVersionId ? model.getVersionId() : code
@@ -1654,8 +2542,8 @@
         };
 
         const completionProvider = {
-            triggerCharacters: ['.', ...IDENTIFIER_TRIGGER_CHARACTERS],
-            provideCompletionItems: (model, position) => {
+            triggerCharacters: ['.', ' ', ...IDENTIFIER_TRIGGER_CHARACTERS],
+            provideCompletionItems: (model, position, context) => {
                 try {
                     let { varTable, funcSet } = getIndex(model);
                     const word = model.getWordUntilPosition(position);
@@ -1666,28 +2554,71 @@
                         endLineNumber: position.lineNumber, endColumn: position.column
                     });
 
-                    const memberMatch = textUntil.trim().match(/([a-zA-Z_]\w*)\.\s*([a-zA-Z_]\w*)?$/);
-                    if (memberMatch) {
-                        ({ varTable } = getIndex(model, true));
-                        const varName = memberMatch[1];
-                        const memberPrefix = memberMatch[2] || '';
-                        const varInfo = varTable.get(varName);
-                        if (varInfo) {
-                            const api = JAVA_API[varInfo.normalizedType];
-                            if (api && api.methods) {
-                                return { suggestions: makeMemberSuggestions(varInfo.normalizedType, api, monaco, range, memberPrefix) };
+                    const ctorPattern = /\bnew\s+(?:java\.(?:util|lang|math)\.)?([\w$]*)$/;
+                    const valuePattern = /(?:\breturn\s+|[\w$\]]\s*=|[(,]|->)\s*([\w$]*)$/;
+                    const memberMatch = textUntil.match(/\.\s*([\w$]*)$/);
+                    const globalWord = memberMatch ? '' : word.word;
+                    const preferred = [];
+                    let usedNames;
+                    if (globalWord || /\bnew\s/.test(textUntil) || valuePattern.test(textUntil) || /^\s*$/.test(textUntil)) {
+                        const prefix = maskJavaLiterals(model.getValueInRange({
+                            startLineNumber: 1, startColumn: 1,
+                            endLineNumber: position.lineNumber, endColumn: position.column
+                        }));
+                        const ctor = prefix.match(ctorPattern);
+                        if (ctor) {
+                            const { expected } = javaExpressionContext(prefix.slice(0, ctor.index), getIndex(model, true));
+                            const suggestions = javaConstructorSuggestions(expected, ctor[1], model, position, monaco, range);
+                            return { suggestions };
+                        }
+                        const value = prefix.match(valuePattern);
+                        if (value) {
+                            const typed = value[1];
+                            const before = prefix.slice(0, prefix.length - typed.length);
+                            const { expected, local } = javaExpressionContext(before, getIndex(model, true));
+                            if (expected) {
+                                for (const item of makeVariableSuggestions(local, monaco, range)) {
+                                    if (item.label.startsWith(typed) && javaMatchesExpectedType(item.detail, expected)) {
+                                        item.sortText = '00_0_' + item.label;
+                                        item.preselect = true;
+                                        preferred.push(item);
+                                    }
+                                }
                             }
                         }
-                        const knownType = JAVA_API[varName];
-                        if (knownType) {
-                            return { suggestions: makeMemberSuggestions(varName, knownType, monaco, range, memberPrefix) };
+                        if (globalWord) {
+                            // Count only complete identifiers before the word being edited.
+                            usedNames = new Set(prefix.slice(0, -globalWord.length).match(/[\w$]+/g));
                         }
-                        return { suggestions: [] };
+                    }
+                    if (context?.triggerCharacter === ' ') return { suggestions: preferred };
+
+                    if (memberMatch) {
+                        ({ varTable } = getIndex(model, true));
+                        let expression = textUntil.slice(0, memberMatch.index);
+                        // Read earlier lines only for a continuation of a chain.
+                        if (position.lineNumber > 1 && /^\s*(?:\.|$)/.test(expression)) {
+                            expression = model.getValueInRange({
+                                startLineNumber: Math.max(1, position.lineNumber - 8), startColumn: 1,
+                                endLineNumber: position.lineNumber, endColumn: memberMatch.index + 1
+                            });
+                        }
+                        const receiver = resolveJavaReceiver(maskJavaLiterals(expression), varTable);
+                        return { suggestions: makeJavaMemberSuggestions(receiver, monaco, range, memberMatch[1]) };
                     }
 
                     // Global suggestions
-                    const suggestions = [];
-                    const seen = new Set();
+                    const suggestions = preferred;
+                    const seen = new Set(preferred.map(item => item.label));
+                    const addSymbol = item => {
+                        if (seen.has(item.label)) return;
+                        if (usedNames?.has(item.label) && item.label.startsWith(globalWord)) {
+                            // Keep expected-type matches (00_0_) ahead of previously used names.
+                            item.sortText = '00_1_' + item.sortText;
+                        }
+                        suggestions.push(item);
+                        seen.add(item.label);
+                    };
 
                     for (const kw of JAVA_KEYWORDS) {
                         if (!seen.has(kw)) {
@@ -1696,19 +2627,16 @@
                         }
                     }
                     for (const fn of funcSet) {
-                        if (!seen.has(fn)) {
-                            suggestions.push({ label: fn, kind: monaco.languages.CompletionItemKind.Function, insertText: fn, sortText: '05_' + fn, range: range });
-                            seen.add(fn);
-                        }
+                        addSymbol({ label: fn, kind: monaco.languages.CompletionItemKind.Function, insertText: fn, sortText: '05_' + fn, range });
                     }
                     for (const s of makeVariableSuggestions(varTable, monaco, range)) {
-                        if (!seen.has(s.label)) { suggestions.push(s); seen.add(s.label); }
+                        addSymbol(s);
                     }
                     for (const s of makeSnippetSuggestions(JAVA_SNIPPETS, monaco, range)) {
                         if (!seen.has(s.label)) { suggestions.push(s); seen.add(s.label); }
                     }
                     for (const s of makeTypeSuggestions(JAVA_API, monaco, range)) {
-                        if (!seen.has(s.label)) { suggestions.push(s); seen.add(s.label); }
+                        addSymbol(s);
                     }
 
                     return { suggestions };
@@ -1718,6 +2646,7 @@
             }
         };
         registerCompletionProvider(monaco, LANGUAGE_IDS.java, completionProvider);
+        registerJavaSignatureHelp(monaco, getIndex);
 
         monaco.editor.onDidCreateEditor((editor) => {
             setTimeout(() => {
@@ -1899,7 +2828,11 @@
                         // Check API dictionaries for this word
                         const api = apis[lang];
                         if (api && api[word.word]) {
-                            const methods = api[word.word].methods || [];
+                            const info = api[word.word];
+                            const methods = lang === 'java'
+                                ? [...new Set([...(info.staticFields || []), ...(info.nestedTypes || []),
+                                    ...Object.keys(info.staticMethods || {}), ...(info.fields || []), ...Object.keys(info.methods || {})])]
+                                : info.methods || [];
                             const methodList = methods.slice(0, 15)
                                 .map(method => `- \`${method}\``)
                                 .join('\n');
@@ -1928,6 +2861,176 @@
     // ============================================================
     //  SECTION 8: Signature Help Provider
     // ============================================================
+
+    // Find the innermost open call. Commas in nested calls, array initializers,
+    // generic type arguments and lambda parameter lists belong to their own scope.
+    function javaCallAtCursor(prefix) {
+        const text = maskJavaLiterals(prefix);
+        const stack = [];
+        const tokens = /(?:\b[A-Z_$][\w$]*|\.)\s*<[\w$.,?\s<>\[\]]*>|[()[\]{},;]/g;
+        let token;
+        while ((token = tokens.exec(text))) {
+            const ch = token[0];
+            if (ch === '(') {
+                stack.push({ start: token.index, commas: [] });
+            } else if (ch === '[' || ch === '{') {
+                stack.push(null);
+            } else if (ch === ')' || ch === ']' || ch === '}') {
+                stack.pop();
+            } else if (ch === ',') {
+                stack.at(-1)?.commas.push(token.index);
+            } else if (ch === ';' && stack.length) {
+                stack[stack.length - 1] = null;
+            }
+        }
+        const call = stack.at(-1);
+        if (!call) return null;
+        const head = text.slice(0, call.start).trimEnd();
+        const offsets = [call.start, ...call.commas, text.length];
+        const args = offsets.slice(1).map((end, i) => text.slice(offsets[i] + 1, end).trim());
+        const ctor = head.match(/\bnew\s+([\w$.]+(?:\s*<[^;(){}]*>)?)$/);
+        if (ctor) return { constructorType: ctor[1], args };
+        const method = head.match(/[a-zA-Z_$][\w$]*$/);
+        if (!method || JAVA_KEYWORDS.includes(method[0])) return null;
+        const left = head.slice(0, method.index).trimEnd();
+        const target = left.endsWith('.') ? left.slice(0, -1).trimEnd() : '';
+        return { target, name: method[0], args };
+    }
+
+    function javaParameters(text) {
+        return text.trim() ? splitTopLevel(text, ',') : [];
+    }
+
+    // Only bind the receiver's type variables. Method-local type variables such
+    // as T in Collection<E>.toArray(T[] a) are independent of the element type.
+    function javaOverloads(receiver, member, constructing = false) {
+        const base = normalizeJavaType(receiver.type);
+        const api = JAVA_API[base];
+        if (!api) return [];
+        const methods = receiver.isStatic ? api.staticMethods : api.methods;
+        if (!constructing && (!methods || !Object.hasOwn(methods, member))) return [];
+        const definitions = constructing ? api.constructors : methods[member];
+        if (!definitions) return [];
+        const [first, second] = receiver.isStatic ? [] : javaTypeArguments(receiver.type);
+        const bindings = base.endsWith('Map') || base === 'Entry' ? { K: first, V: second }
+            : ['Stream', 'Optional', 'Comparator'].includes(base) ? { T: first } : { E: first };
+        if (base === 'StringBuffer') bindings.StringBuilder = 'StringBuffer';
+        if (base === 'array') bindings.array = receiver.type;
+        return [definitions].flat().map(definition => {
+            const sig = definition.replace(/\b(?:[EKVT]|StringBuilder|array)\b/g, key => bindings[key] || key);
+            const start = sig.indexOf('(');
+            return { ret: sig.slice(0, start), params: javaParameters(sig.slice(start + 1, -1)) };
+        });
+    }
+
+    function* javaMethodDeclarations(code) {
+        const declarations = /\b([\w$.]+(?:\s*<[^;{}()=]+>)?(?:\s*\[\s*\])*)\s+([\w$]+)\s*\(([^(){};]*)\)\s*(?:throws\s+[\w$.,\s]+)?\{/g;
+        for (const match of code.matchAll(declarations)) {
+            if (/^(?:new|return|else|public|private|protected)$/.test(match[1])) continue;
+            yield { start: match.index, ret: match[1], name: match[2], parameters: match[3] };
+        }
+    }
+
+    // Include helper methods declared elsewhere in Solution, even below the cursor.
+    function javaLocalOverloads(code, name) {
+        const results = [];
+        for (const method of javaMethodDeclarations(code)) {
+            if (method.name !== name) continue;
+            const params = javaParameters(method.parameters).map(p => p.replace(/\s+/g, ' '));
+            results.push({ ret: method.ret, params });
+        }
+        return results;
+    }
+
+    function javaArgumentType(arg, varTable) {
+        if (arg.startsWith('"')) return 'String';
+        if (arg.startsWith("'")) return 'char';
+        if (/^-?\d[\d_]*[lL]$/.test(arg)) return 'long';
+        if (/^-?\d[\d_]*$/.test(arg)) return 'int';
+        if (/^-?\d+\.\d+$/.test(arg)) return 'double';
+        if (/^(true|false)$/.test(arg)) return 'boolean';
+        const type = varTable.get(arg)?.type || arg.match(/^new\s+([\w$.]+(?:\s*\[[^\]]*\])*)/)?.[1];
+        if (type) return type.replace(/<.*>/, '').replace(/\s+/g, '').replace(/\[[^\]]*\]/g, '[]');
+    }
+
+    const JAVA_BOXED_TYPES = {
+        int: 'Integer', long: 'Long', double: 'Double', float: 'Float', boolean: 'Boolean',
+        char: 'Character', short: 'Short', byte: 'Byte'
+    };
+
+    function rankJavaOverloads(overloads, args, varTable) {
+        const current = args.length - 1;
+        const types = args.map(arg => javaArgumentType(arg, varTable));
+        const ranked = [];
+        for (const signature of overloads) {
+            const { params } = signature;
+            const variadic = params.at(-1)?.includes('...');
+            if (!variadic && current >= params.length && (current > 0 || args[0])) continue;
+            // Prefer a matching argument type, then the shortest applicable overload.
+            let score = -Math.abs(params.length - args.length);
+            for (let i = 0; i < types.length; i++) {
+                if (!types[i]) continue;
+                const param = params[Math.min(i, params.length - 1)];
+                const expected = param.replace(/\s+[\w$]+$/, '').replace(/<.*>/, '').replace('...', '');
+                if (expected === types[i]) score += 10;
+                else if (expected === JAVA_BOXED_TYPES[types[i]] || types[i] === JAVA_BOXED_TYPES[expected]) score += 9;
+                else if (expected === 'CharSequence' && types[i] === 'String') score += 8;
+                else if (expected === 'Object' || /^[A-Z]$/.test(expected)) score += 1;
+                else if (types[i].endsWith('[]') && /^(?:Object|T|U)\[\]$/.test(expected)) score += 2;
+            }
+            ranked.push({ signature, score });
+        }
+        return ranked.sort((a, b) => b.score - a.score).map(entry => entry.signature);
+    }
+
+    function javaCallSignatures(call, index) {
+        const { varTable, maskedCode } = index;
+        const { target, name, args, constructorType } = call;
+        let label = name;
+        let overloads;
+        if (constructorType) {
+            label = 'new ' + constructorType;
+            overloads = javaOverloads({ type: constructorType }, null, true);
+        } else if (target && !/\bthis$/.test(target)) {
+            const receiver = resolveJavaReceiver(target, varTable);
+            if (!receiver) return [];
+            const base = normalizeJavaType(receiver.type);
+            label = (base === 'Entry' ? 'Map.Entry' : base) + '.' + name;
+            overloads = javaOverloads(receiver, name);
+        } else {
+            overloads = javaLocalOverloads(maskedCode, name);
+        }
+
+        return rankJavaOverloads(overloads, args, varTable).map(sig => ({ ...sig, label }));
+    }
+
+    function javaSignatureHelp(call, index) {
+        const signatures = javaCallSignatures(call, index).map(({ label, ret, params }) => ({
+            label: label + '(' + params.join(', ') + ')' + (ret ? ' → ' + ret : ''),
+            parameters: params.map(param => ({ label: param })),
+            activeParameter: Math.max(0, Math.min(call.args.length - 1, params.length - 1))
+        }));
+        if (!signatures.length) return null;
+        return {
+            value: { signatures, activeSignature: 0, activeParameter: signatures[0].activeParameter },
+            dispose() {}
+        };
+    }
+
+    function registerJavaSignatureHelp(monaco, getIndex) {
+        monaco.languages.registerSignatureHelpProvider('java', {
+            signatureHelpTriggerCharacters: ['(', ','],
+            signatureHelpRetriggerCharacters: [')'],
+            provideSignatureHelp(model, position) {
+                const prefix = model.getValueInRange({
+                    startLineNumber: 1, startColumn: 1,
+                    endLineNumber: position.lineNumber, endColumn: position.column
+                });
+                const call = javaCallAtCursor(prefix);
+                return call ? javaSignatureHelp(call, getIndex(model, true)) : null;
+            }
+        });
+    }
 
     function registerSignatureProviders(monaco) {
         // C++ Signature Help
@@ -2052,7 +3155,103 @@
     }
 
     // ============================================================
-    //  SECTION 9: Bootstrap & Initialization
+    //  SECTION 9: Chinese Punctuation Diagnostics
+    // ============================================================
+
+    // Full-width ASCII punctuation has a direct NFKC equivalent.
+    const FULLWIDTH_PUNCTUATION = /[\uFF01-\uFF0F\uFF1A-\uFF20\uFF3B-\uFF40\uFF5B-\uFF5E]/;
+    const CHINESE_PUNCTUATION = {
+        '。': '.', '、': ',', '‘': "'", '’': "'", '“': '"', '”': '"',
+        '【': '[', '】': ']', '〔': '[', '〕': ']', '《': '<', '》': '>', '〈': '<', '〉': '>',
+        '「': '"', '」': '"', '『': '"', '』': '"', '—': '-', '…': '...', '·': '`', '￥': '$',
+        '\u3000': ' '
+    };
+
+    function getPunctuationMarkers(monaco, model) {
+        const code = model.getValue();
+        if (!/[^\x00-\x7F]/.test(code)) return [];
+
+        const python = isModelLanguage(model, LANGUAGE_IDS.python);
+        const cpp = isModelLanguage(model, LANGUAGE_IDS.cpp);
+        const markers = [];
+        let quote = '';
+        for (let i = 0; i < code.length; i++) {
+            const ch = code[i];
+            if (quote) {
+                if (ch === '\\') {
+                    i += code.startsWith('\r\n', i + 1) ? 2 : 1;
+                } else if (code.startsWith(quote, i)) {
+                    i += quote.length - 1;
+                    quote = '';
+                } else if (ch === '\n' && quote.length === 1) {
+                    quote = ''; // Recover from an unfinished string on the previous line.
+                }
+                continue;
+            }
+            if (python ? ch === '#' : code.startsWith('//', i)) {
+                i = code.indexOf('\n', i);
+                if (i === -1) break;
+                continue;
+            }
+            if (!python && code.startsWith('/*', i)) {
+                const end = code.indexOf('*/', i + 2);
+                if (end === -1) break;
+                i = end + 1;
+                continue;
+            }
+            if (cpp && code.startsWith('R"', i)) {
+                const raw = /^R"([^\s()\\]{0,16})\(/.exec(code.slice(i, i + 19));
+                if (raw) {
+                    const delimiter = ')' + raw[1] + '"';
+                    const end = code.indexOf(delimiter, i + raw[0].length);
+                    if (end === -1) break;
+                    i = end + delimiter.length - 1;
+                    continue;
+                }
+            }
+            if (ch === '"' || ch === "'") {
+                // C++ permits digit separators such as 1'000.
+                if (cpp && ch === "'" && /\d/.test(code[i - 1]) && /\d/.test(code[i + 1])) continue;
+                const triple = !cpp && (python || ch === '"') && code.startsWith(ch.repeat(3), i);
+                quote = triple ? ch.repeat(3) : ch;
+                i += quote.length - 1;
+                continue;
+            }
+
+            const replacement = FULLWIDTH_PUNCTUATION.test(ch) ? ch.normalize('NFKC') : CHINESE_PUNCTUATION[ch];
+            if (!replacement) continue;
+            const { lineNumber, column } = model.getPositionAt(i);
+            markers.push({
+                severity: monaco.MarkerSeverity.Error,
+                source: 'LeetFill',
+                message: ch === '\u3000' ? '请将全角空格改为半角空格。' : `中文标点「${ch}」应改为半角符号「${replacement}」。`,
+                startLineNumber: lineNumber,
+                endLineNumber: lineNumber,
+                startColumn: column,
+                endColumn: column + 1
+            });
+        }
+        return markers;
+    }
+
+    function registerPunctuationDiagnostics(monaco) {
+        const languages = new Set(Object.values(LANGUAGE_IDS).flat());
+        const watchModel = (model) => {
+            const update = () => {
+                if (model.isDisposed()) return;
+                const markers = languages.has(model.getLanguageId()) ? getPunctuationMarkers(monaco, model) : [];
+                monaco.editor.setModelMarkers(model, 'leetfill-punctuation', markers);
+            };
+            model.onDidChangeContent(debounce(update, 150));
+            model.onDidChangeLanguage(update);
+            update();
+        };
+        monaco.editor.onDidCreateModel(watchModel);
+        monaco.editor.getModels().forEach(watchModel);
+    }
+
+    // ============================================================
+    //  SECTION 10: Bootstrap & Initialization
     // ============================================================
 
     async function init() {
@@ -2106,7 +3305,11 @@
                 console.warn('[LeetFill] Failed to register signature providers:', e.message);
             }
 
-            console.log('%c[LeetFill] v1.0.5 %cC++ | Java | Python — method completion, snippets, headers, signatures loaded.',
+            try { registerPunctuationDiagnostics(monaco); } catch (e) {
+                console.warn('[LeetFill] Failed to register punctuation diagnostics:', e.message);
+            }
+
+            console.log('%c[LeetFill] v1.0.10 %cC++ | Java 21 | Python — method completion, snippets, headers, signatures, punctuation diagnostics loaded.',
                 'background:#1a1a2e;color:#e94560;padding:2px 6px;font-weight:bold',
                 'color:#aaa');
         } catch (e) {
